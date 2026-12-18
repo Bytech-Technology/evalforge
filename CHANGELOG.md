@@ -23,4 +23,4 @@ First public release.
 - **Validation**: Zod schemas with defaults for config, tasks and agents; clear errors for invalid YAML, schema violations, duplicate task ids, missing repositories and missing golden patches; path-safety validation for `protect` pathspecs.
 - **Programmatic API**: public exports for loading projects, running suites, computing stats, sandbox primitives, storage, reporting, adapter factory and schemas, with TypeScript declarations.
 - **Tests** (Vitest): 73 tests covering file tools and path escapes, adapter contracts (mock chat completions server), config/task validation, pass@k, storage, HTML report escaping and data island, console rendering, sandbox restore/diff, anti-cheat end-to-end runs and the full CLI workflow.
-- **Documentation**: README, `docs/writing-tasks.md`, `docs/adapters.md`, `docs/security.md`.
+- **Documentation**: README in English and Spanish (`README.md`, `README.es.md`), plus `docs/writing-tasks.md`, `docs/adapters.md` and `docs/security.md`.

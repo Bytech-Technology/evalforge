@@ -1,5 +1,7 @@
 # EvalForge
 
+**English** · [Español](README.es.md)
+
 **A local benchmark harness for coding agents.** Define reproducible tasks against real repositories, run any agent against them in isolated sandboxes, grade the result with executable checks, and turn every trial into evidence: pass/fail, checks, diff, transcript, tokens, latency and cost — in your terminal and in a self-contained HTML report.
 
 EvalForge is agent-agnostic and runs entirely on your machine. It ships with built-in adapters for **OpenAI-compatible APIs** (OpenAI, OpenRouter, Ollama, vLLM, …), **any CLI coding agent** (OpenCode, Claude Code, Codex, Aider, your own script) and two reference agents — `oracle` and `noop` — that verify your benchmark is solvable and discriminating before you spend a single token.
@@ -110,7 +112,7 @@ Saved run 20261218-012355-c25f to .evalforge\runs\20261218-012355-c25f
 HTML report: .evalforge\runs\20261218-012355-c25f\report.html
 ```
 
-`oracle` passed because the task's golden patch fixes the bug. `noop` failed because the checks catch an untouched repository. With `-n 3` the summary also prints a **pass@k** table.
+`oracle` passed because the task's golden patch fixes the bug. `noop` failed because the checks catch an untouched repository. With `-n 3` the console output also includes a **pass@k** section.
 
 Now add a real agent to `evalforge.config.yaml` (see [Agents](#agents)) and run:
 
@@ -467,7 +469,7 @@ By default every run is saved to `<runsDir>/<runId>/`:
     └── report.html   # self-contained HTML report (also regenerable with `evalforge report`)
 ```
 
-Run ids are UTC-stamped with a random suffix. Writes are atomic (temp file + rename). `run.json` contains no secrets; it does include transcripts, diffs and check output as reported by the agents and commands, so treat saved runs as potentially sensitive.
+Run ids are UTC-stamped with a random suffix. Writes are atomic (temp file + rename). `run.json` contains no API keys, but it does include transcripts, diffs and check output as reported by the agents and commands, so treat saved runs as potentially sensitive.
 
 The HTML report is a single static file with inline CSS and a JSON data island (`<script type="application/json" id="evalforge-run">`) and **no external requests, fonts or scripts**. It includes:
 
@@ -504,9 +506,9 @@ EvalForge is designed so that running untrusted agents against untrusted tasks d
 What it guarantees:
 
 - **Your repository is never modified.** Agents and checks only ever run in a temporary copy; the copy is deleted after each trial.
-- **No VCS history or installed dependencies are copied.** `.git`, `.evalforge`, `node_modules`, the project's `tasksDir`/`runsDir` and `sandbox.exclude` paths are excluded. A symlinked `node_modules` is read-only in spirit only — see the limits below.
+- **No VCS history or installed dependencies are copied.** `.git`, `.evalforge`, `node_modules`, the project's `tasksDir`/`runsDir` and `sandbox.exclude` paths are excluded. A symlinked `node_modules` is not actually read-only — see the limits below.
 - **Secret env files stay out.** `.env` and every `.env.*` file are skipped (`.env.example`, `.env.sample`, `.env.template` and `.env.dist` are kept as templates). This applies to every directory in the repository.
-- **Protected paths are enforced server-side.** `protect` restoration is anchored to the baseline commit SHA after the agent finishes, before checks and before the diff. A rogue agent that edits tests, creates new files inside them, stages changes or commits them still gets graded on the original tests. Pathspecs are validated at load time; a path that doesn't match anything in the baseline fails the trial rather than silently passing.
+- **Protected paths are enforced by the harness.** `protect` restoration is anchored to the baseline commit SHA after the agent finishes, before checks and before the diff. A rogue agent that edits tests, creates new files inside them, stages changes or commits them still gets graded on the original tests. Pathspecs are validated at load time; a pathspec that matches nothing in the baseline is tolerated, while an actual restore failure fails the trial.
 - **Built-in API tools cannot escape the workspace.** `resolveInside` rejects absolute paths and `..`, write/delete reject `.git`, `node_modules` and `.evalforge`, and parents are checked after resolving symlinks.
 - **Reports are inert.** No external resources, no report JavaScript, all output escaped; the embedded run JSON is serialized with `<`, U+2028 and U+2029 escaped.
 - **Secrets stay in the environment.** API keys are read from env vars per request and never serialized into runs.
