@@ -1,0 +1,13 @@
+diff --git a/routes/routes.js b/routes/routes.js
+index 5e67c0d..f384b5d 100644
+--- a/routes/routes.js
++++ b/routes/routes.js
+@@ -49,7 +49,7 @@ routes.get("/tools/:toolId", (req, res) => {
+     }
+ 
+ 
+-    const specificView = path.join(__dirname, "views", "tools", `${tool.id}.ejs`);
++    const specificView = path.join(__dirname, "..", "views", "tools", `${tool.id}.ejs`);
+     const view = fs.existsSync(specificView) ? `tools/${tool.id}` : "tools/tool";
+ 
+ 

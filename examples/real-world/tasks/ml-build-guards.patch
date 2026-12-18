@@ -1,0 +1,114 @@
+diff --git a/scripts/build.js b/scripts/build.js
+index abef050..54782aa 100644
+--- a/scripts/build.js
++++ b/scripts/build.js
+@@ -15,6 +15,7 @@ const OUT = path.join(ROOT, "dist");
+ 
+ const TEMPLATES = ["index.html", "robots.txt", "sitemap.xml"];
+ const STATIC_DIRS = ["css", "js", "assets"];
++const UNRESOLVED_TOKEN = /__[A-Z][A-Z0-9_]*__/g;
+ 
+ function readJson(file) {
+   return JSON.parse(fs.readFileSync(path.join(ROOT, file), "utf8"));
+@@ -42,13 +43,75 @@ function stripBlock(content, name) {
+   return content.replace(re, "");
+ }
+ 
++function isHttpUrl(value) {
++  if (typeof value !== "string" || !value.trim()) return false;
++  try {
++    const url = new URL(value);
++    return url.protocol === "http:" || url.protocol === "https:";
++  } catch (e) {
++    return false;
++  }
++}
++
++function validateConfig(config) {
++  const errors = [];
++
++  if (!isHttpUrl(config.siteUrl)) {
++    errors.push('"siteUrl" debe ser una URL absoluta http(s)');
++  }
++
++  if (config.stats !== undefined && config.stats !== null) {
++    if (typeof config.stats !== "object" || Array.isArray(config.stats)) {
++      errors.push('"stats" debe ser un objeto');
++    } else if (
++      config.stats.projects !== undefined &&
++      !(Number.isInteger(config.stats.projects) && config.stats.projects >= 0)
++    ) {
++      errors.push('"stats.projects" debe ser un entero no negativo');
++    }
++  }
++
++  if (config.social !== undefined && config.social !== null) {
++    if (typeof config.social !== "object" || Array.isArray(config.social)) {
++      errors.push('"social" debe ser un objeto');
++    } else {
++      for (const network of ["facebook", "instagram"]) {
++        const value = config.social[network];
++        if (value === undefined || value === null || value === "") continue;
++        if (!isHttpUrl(value)) {
++          errors.push('"social.' + network + '" debe ser una URL absoluta http(s)');
++        }
++      }
++    }
++  }
++
++  if (errors.length) {
++    console.error("config.json inválido:");
++    for (const error of errors) console.error("  - " + error);
++    process.exit(1);
++  }
++}
++
++function findUnresolvedTokens(dir) {
++  const problems = [];
++  for (const file of TEMPLATES) {
++    const full = path.join(dir, file);
++    if (!fs.existsSync(full)) continue;
++    const content = fs.readFileSync(full, "utf8");
++    const tokens = content.match(UNRESOLVED_TOKEN);
++    if (!tokens) continue;
++    for (const token of new Set(tokens)) {
++      problems.push(file + ": " + token);
++    }
++  }
++  return problems;
++}
++
+ function build() {
+   const config = readJson("config.json");
++  validateConfig(config);
++
+   const { siteUrl, social, stats } = config;
+-  if (!siteUrl) {
+-    console.error("config.json: falta 'siteUrl'");
+-    process.exit(1);
+-  }
+ 
+   const replaces = {
+     __SITE_URL__: siteUrl,
+@@ -74,6 +137,14 @@ function build() {
+     fs.writeFileSync(path.join(OUT, file), content);
+   }
+ 
++  const unresolved = findUnresolvedTokens(OUT);
++  if (unresolved.length) {
++    fs.rmSync(OUT, { recursive: true, force: true });
++    console.error("El build dejó tokens sin resolver:");
++    for (const problem of unresolved) console.error("  - " + problem);
++    process.exit(1);
++  }
++
+   // Copiar el resto del estático
+   for (const dir of STATIC_DIRS) {
+     const srcDir = path.join(ROOT, dir);
+@@ -85,4 +156,4 @@ function build() {
+   }
+ }
+ 
+-build();
+\ No newline at end of file
++build();

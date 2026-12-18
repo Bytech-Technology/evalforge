@@ -1,0 +1,30 @@
+id: toolsbox-tool-routes
+name: Render tool-specific views in ToolBox
+description: Fix the tool route so pages with a dedicated EJS view (calculator) render it instead of the generic placeholder.
+repo: repos/toolbox
+
+# Single-line prompt (see the comment in ml-build-guards.yaml).
+prompt: >-
+  ToolBox is an Express + EJS app (`server.js`, `routes/routes.js`) that serves each tool at
+  `/tools/:toolId`. Some tools have a dedicated view under `views/tools/<toolId>.ejs` (for
+  example `views/tools/calculator.ejs`); the rest are supposed to fall back to the generic
+  `views/tools/tool.ejs` page. Right now `/tools/calculator` renders the generic "Esta
+  herramienta todavía está en desarrollo." placeholder instead of its dedicated view, while
+  tools without a dedicated view (for example `/tools/percentage`) should keep using the
+  generic page and unknown tool ids should still return 404. Find and fix the routing bug so
+  dedicated views are rendered for every tool that has one. Keep the change minimal and do not
+  modify anything under `tests/`.
+
+setup:
+  - npm ci --ignore-scripts --no-audit --no-fund
+
+checks:
+  - name: route checks
+    command: node tests/routes.check.cjs
+    timeoutSec: 60
+
+timeoutSec: 300
+tags: [real-world, javascript, express, routing, toolsbox]
+goldenPatch: toolsbox-tool-routes.patch
+protect:
+  - tests

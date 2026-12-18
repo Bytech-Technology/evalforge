@@ -1,6 +1,11 @@
 # EvalForge
 
-**English** · [Español](README.es.md)
+**English** · [Español](https://github.com/Bytech-Technology/evalforge/blob/main/README.es.md)
+
+[![CI](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/evalforge-cli.svg)](https://www.npmjs.com/package/evalforge-cli)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE)
+[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
 **A local benchmark harness for coding agents.** Define reproducible tasks against real repositories, run any agent against them in isolated sandboxes, grade the result with executable checks, and turn every trial into evidence: pass/fail, checks, diff, transcript, tokens, latency and cost — in your terminal and in a self-contained HTML report.
 
@@ -29,6 +34,7 @@ Prefer the current directory? `npx evalforge-cli init` (without a directory argu
 
 - [Why EvalForge](#why-evalforge)
 - [Quick start](#quick-start)
+- [Real-world example](#real-world-example)
 - [How a trial runs](#how-a-trial-runs)
 - [Scoring](#scoring)
 - [Configuration](#configuration)
@@ -119,6 +125,21 @@ Now add a real agent to `evalforge.config.yaml` (see [Agents](#agents)) and run:
 ```bash
 evalforge run -a my-agent -t fix-slugify -n 3
 ```
+
+## Real-world example
+
+[`examples/real-world/`](https://github.com/Bytech-Technology/evalforge/tree/main/examples/real-world) is a three-task suite built from the **committed public state** of two real projects: a static site build ([ML_website](https://github.com/Bytech-Technology/ML_website)) and an Express + EJS app ([toolBox](https://github.com/Bytech-Technology/toolBox)). The tasks cover config validation and unresolved build tokens, accent-insensitive search in a real browser UI (rendered EJS + jsdom), and Express route resolution. Each task has a golden patch, protected checks and behavioral assertions.
+
+The recorded run on 2026-12-18 (1 trial per task, 300s timeout) against two free OpenCode models:
+
+| Agent | Passed | Avg trial time | Evidence |
+| --- | --- | --- | --- |
+| `oracle` | 3/3 | 35.5s | Golden patches apply; every check passes. |
+| `noop` | 0/3 | 34.2s | Untouched repositories fail every check. |
+| `opencode-deepseek` | 3/3 | 1m 48s | Smaller diffs; no leftover files. |
+| `opencode-big-pickle` | 3/3 | 3m 30s | Correct fixes, but ~2x slower and left a scratch file in one diff. |
+
+Both agents solved all three tasks at 300s. In an earlier run with 120s/180s limits, the slower agent timed out on both larger tasks while the faster one passed — the reports record both outcomes. Full per-task numbers, diffs, check output and the exact commands are in [`examples/real-world/RESULTS.md`](https://github.com/Bytech-Technology/evalforge/blob/main/examples/real-world/RESULTS.md).
 
 ## How a trial runs
 
@@ -319,6 +340,7 @@ Environment variables injected into the child process (in addition to the inheri
 Notes:
 
 - Arguments are passed without a shell and are escaped correctly, including on Windows `.cmd` shims. Prompts containing `&`, `|`, `<`, `>` or quotes are safe.
+- **Windows:** `npm`-installed CLIs run through a `.cmd` shim, and `cmd.exe` cannot receive arguments containing line breaks. Keep task prompts on one line (YAML `prompt: >-`) or wrap the CLI in a script; see [the adapter guide](https://github.com/Bytech-Technology/evalforge/blob/main/docs/adapters.md#windows-cmd-shims-and-line-breaks).
 - The process runs with its stdin closed, so the agent must run non-interactively (for example with auto-approval flags). Use the agent's non-interactive mode.
 - stdout and stderr are captured (capped at 512 KB each) and become the trial transcript; long-running processes and their child processes are killed on timeout.
 - Non-zero exit codes are reported as `error` with the exit code and signal; zero is `completed`.
@@ -604,16 +626,17 @@ src/
   utils/              Process execution, formatting, logging, errors
 tests/                Vitest suites: unit, adapters (HTTP mock server), sandbox, e2e, CLI
 docs/                 Guides: writing tasks, adapters, security model
+examples/real-world/  Three-task benchmark built from two public repositories
 tsconfig.test.json    Typechecks the test suite (used by `npm run typecheck`)
 ```
 
 The test suite covers the file tools and path escapes, adapter contracts against a local mock chat-completions server (tool loop, usage/cost, errors, timeouts, `maxSteps`), config/task validation, pass@k, storage safety, report escaping and data-island integrity, the anti-cheat `protect` restore, and the full CLI workflow (`init → validate → run → runs → report`).
 
-See [`docs/`](docs/) for deeper guides:
+See [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) for deeper guides:
 
-- [`docs/writing-tasks.md`](docs/writing-tasks.md) — authoring tasks that are decisive and fair.
-- [`docs/adapters.md`](docs/adapters.md) — wiring CLI agents and OpenAI-compatible providers.
-- [`docs/security.md`](docs/security.md) — isolation details, threat model and limits.
+- [`docs/writing-tasks.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/writing-tasks.md) — authoring tasks that are decisive and fair.
+- [`docs/adapters.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/adapters.md) — wiring CLI agents and OpenAI-compatible providers.
+- [`docs/security.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/security.md) — isolation details, threat model and limits.
 
 ## Limitations and roadmap
 
@@ -629,4 +652,4 @@ Natural next steps: more first-class adapters (Anthropic Messages, OpenAI Respon
 
 ## License
 
-[MIT](LICENSE). Contributions and task packs are welcome.
+[MIT](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE). Contributions and task packs are welcome. See [CONTRIBUTING.md](https://github.com/Bytech-Technology/evalforge/blob/main/CONTRIBUTING.md) and [SECURITY.md](https://github.com/Bytech-Technology/evalforge/blob/main/SECURITY.md).

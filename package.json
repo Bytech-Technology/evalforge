@@ -2,6 +2,18 @@
   "name": "evalforge-cli",
   "version": "0.1.0",
   "description": "EvalForge — local benchmark harness for coding agents: reproducible tasks, sandboxed runs, pass/fail checks, and shareable HTML reports.",
+  "homepage": "https://github.com/Bytech-Technology/evalforge#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bytech-Technology/evalforge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Bytech-Technology/evalforge/issues"
+  },
+  "author": "EvalForge contributors",
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "ai",
     "agents",
@@ -10,7 +22,12 @@
     "evals",
     "benchmark",
     "coding-agents",
-    "cli"
+    "cli",
+    "opencode",
+    "claude-code",
+    "codex",
+    "benchmark-harness",
+    "test-harness"
   ],
   "license": "MIT",
   "type": "module",

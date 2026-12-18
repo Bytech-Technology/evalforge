@@ -1,0 +1,36 @@
+﻿id: ml-build-guards
+name: Reject invalid config and unresolved tokens in the ML Obras build
+description: Harden scripts/build.js so it validates config.json before touching dist/ and fails on leftover __TOKEN__ placeholders.
+repo: repos/ml-website
+
+# Single-line prompt: on Windows, npm-installed CLIs run through a .cmd shim and
+# cmd.exe cannot receive arguments containing line breaks.
+prompt: >-
+  The static site in this repository is built with `node scripts/build.js` (`npm run build`).
+  It reads `config.json`, replaces the `__SITE_URL__`, `__STATS_PROJECTS__`, `__FB_URL__` and
+  `__IG_URL__` tokens in `index.html`, `robots.txt` and `sitemap.xml`, strips the Facebook and
+  Instagram blocks when their URL is empty, and copies `css/`, `js/` and `assets/` into `dist/`.
+  The build currently trusts its inputs too much: a typo in `config.json` or an unknown token in
+  a template ships broken output silently. Harden it without changing the generated output for
+  valid configurations: 1) Validate `config.json` before creating or modifying `dist/`. Exit
+  with a non-zero status and print a clear error that names the offending field when: `siteUrl`
+  is missing or is not an absolute http(s) URL; `stats.projects`, when present, is not a
+  non-negative integer (a JSON number, not a string); `social.facebook` or `social.instagram`,
+  when non-empty, is not an absolute http(s) URL. Report every config problem found in a single
+  run when practical. 2) After rendering the templates into `dist/`, fail with a non-zero exit
+  code if any generated template still contains a token matching `__[A-Z][A-Z0-9_]*__`. The
+  error must include the file name and the unresolved token(s). Do not leave a broken `dist/`
+  behind on failure. 3) Keep the existing behavior: token replacement, empty social block
+  stripping, configured social links kept, static folders copied, and `VERBOSE_BUILD` logging.
+  Do not modify anything under `tests/`.
+
+checks:
+  - name: build checks
+    command: node tests/build.check.cjs
+    timeoutSec: 60
+
+timeoutSec: 300
+tags: [real-world, javascript, node, build, ml-obras]
+goldenPatch: ml-build-guards.patch
+protect:
+  - tests

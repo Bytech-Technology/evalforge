@@ -1,6 +1,11 @@
 # EvalForge
 
-[English](README.md) · **Español**
+[English](https://github.com/Bytech-Technology/evalforge/blob/main/README.md) · **Español**
+
+[![CI](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/evalforge-cli.svg)](https://www.npmjs.com/package/evalforge-cli)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE)
+[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
 **Un arnés de evaluación local para agentes de programación.** Definí tareas reproducibles contra repositorios reales, ejecutá cualquier agente en sandboxes aislados, calificá el resultado con checks ejecutables y convertí cada trial en evidencia: aprobado/reprobado, checks, diff, transcript, tokens, latencia y costo — en tu terminal y en un reporte HTML autocontenido.
 
@@ -29,6 +34,7 @@ npx evalforge-cli report --open
 
 - [Por qué EvalForge](#por-qué-evalforge)
 - [Inicio rápido](#inicio-rápido)
+- [Ejemplo del mundo real](#ejemplo-del-mundo-real)
 - [Cómo se ejecuta un trial](#cómo-se-ejecuta-un-trial)
 - [Puntuación](#puntuación)
 - [Configuración](#configuración)
@@ -122,6 +128,21 @@ Ahora agregá un agente real a `evalforge.config.yaml` (ver [Agentes](#agentes))
 ```bash
 evalforge run -a mi-agente -t fix-slugify -n 3
 ```
+
+## Ejemplo del mundo real
+
+[`examples/real-world/`](https://github.com/Bytech-Technology/evalforge/tree/main/examples/real-world) es una suite de tres tareas construida desde el **estado público commiteado** de dos proyectos reales: un build de sitio estático ([ML_website](https://github.com/Bytech-Technology/ML_website)) y una app Express + EJS ([toolBox](https://github.com/Bytech-Technology/toolBox)). Las tareas cubren validación de configuración y tokens sin resolver en el build, búsqueda insensible a acentos en una UI real (vistas EJS renderizadas + jsdom) y resolución de rutas de Express. Cada tarea tiene parche dorado, checks protegidos y aserciones de comportamiento.
+
+El run registrado el 2026-12-18 (1 trial por tarea, timeout de 300s) contra dos modelos gratuitos de OpenCode:
+
+| Agente | Aprobadas | Tiempo promedio | Evidencia |
+| --- | --- | --- | --- |
+| `oracle` | 3/3 | 35,5s | Los parches dorados aplican; todos los checks pasan. |
+| `noop` | 0/3 | 34,2s | Los repositorios intactos fallan todos los checks. |
+| `opencode-deepseek` | 3/3 | 1m 48s | Diffs más chicos; sin archivos sobrantes. |
+| `opencode-big-pickle` | 3/3 | 3m 30s | Arreglos correctos, pero ~2x más lento y dejó un archivo temporal en un diff. |
+
+Ambos agentes resolvieron las tres tareas con 300s. En un run anterior con límites de 120s/180s, el agente más lento expiró en las dos tareas más grandes y el más rápido pasó — los reportes registran ambos resultados. Los números por tarea, diffs, salida de checks y los comandos exactos están en [`examples/real-world/RESULTS.md`](https://github.com/Bytech-Technology/evalforge/blob/main/examples/real-world/RESULTS.md).
 
 ## Cómo se ejecuta un trial
 
@@ -322,6 +343,7 @@ Variables de entorno inyectadas en el proceso hijo (además del entorno heredado
 Notas:
 
 - Los argumentos se pasan sin shell y se escapan correctamente, incluso en shims `.cmd` de Windows. Los prompts con `&`, `|`, `<`, `>` o comillas son seguros.
+- **Windows:** los CLIs instalados con npm corren a través de un shim `.cmd`, y `cmd.exe` no puede recibir argumentos con saltos de línea. Mantené los prompts de tarea en una sola línea (YAML `prompt: >-`) o envolvé el CLI en un script; ver [la guía de adaptadores](https://github.com/Bytech-Technology/evalforge/blob/main/docs/adapters.md#windows-cmd-shims-and-line-breaks).
 - El proceso corre con stdin cerrado, así que el agente debe ejecutarse de forma no interactiva (por ejemplo con flags de auto-aprobación). Usá el modo no interactivo del agente.
 - stdout y stderr se capturan (con tope de 512 KB cada uno) y se convierten en el transcript del trial; los procesos largos y sus hijos se matan al expirar el timeout.
 - Los exit codes distintos de cero se reportan como `error` con el código y la señal; cero es `completed`.
@@ -607,16 +629,17 @@ src/
   utils/              Ejecución de procesos, formato, logging, errores
 tests/                Suites de Vitest: unitarios, adaptadores (servidor HTTP mock), sandbox, e2e, CLI
 docs/                 Guías: escritura de tareas, adaptadores, modelo de seguridad
+examples/real-world/  Benchmark de tres tareas sobre dos repositorios públicos
 tsconfig.test.json    Verifica los tipos de la suite de tests (lo usa `npm run typecheck`)
 ```
 
 La suite de tests cubre las herramientas de archivos y los escapes de rutas, los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`), la validación de configuración y tareas, pass@k, la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` y el flujo completo de la CLI (`init → validate → run → runs → report`).
 
-Ver [`docs/`](docs/) para guías más profundas (en inglés):
+Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) para guías más profundas (en inglés):
 
-- [`docs/writing-tasks.md`](docs/writing-tasks.md) — escribir tareas decisivas y justas.
-- [`docs/adapters.md`](docs/adapters.md) — conectar agentes CLI y proveedores compatibles con OpenAI.
-- [`docs/security.md`](docs/security.md) — detalles de aislamiento, modelo de amenazas y límites.
+- [`docs/writing-tasks.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/writing-tasks.md) — escribir tareas decisivas y justas.
+- [`docs/adapters.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/adapters.md) — conectar agentes CLI y proveedores compatibles con OpenAI.
+- [`docs/security.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/security.md) — detalles de aislamiento, modelo de amenazas y límites.
 
 ## Limitaciones y hoja de ruta
 
@@ -632,4 +655,4 @@ Próximos pasos naturales: más adaptadores de primera clase (Anthropic Messages
 
 ## Licencia
 
-[MIT](LICENSE). Las contribuciones y los packs de tareas son bienvenidos.
+[MIT](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE). Las contribuciones y los packs de tareas son bienvenidos. Ver [CONTRIBUTING.md](https://github.com/Bytech-Technology/evalforge/blob/main/CONTRIBUTING.md) y [SECURITY.md](https://github.com/Bytech-Technology/evalforge/blob/main/SECURITY.md).

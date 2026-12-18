@@ -1,0 +1,39 @@
+﻿id: toolsbox-accent-search
+name: Accent-insensitive search across ToolBox (home + sidebar)
+description: Make both searches case- and accent-insensitive, match category names, and fix the sidebar search on the calculator page.
+repo: repos/toolbox
+
+# Single-line prompt (see the comment in ml-build-guards.yaml).
+prompt: >-
+  This is ToolBox, an Express + EJS collection of small browser tools. Search exists in two
+  places: the homepage search (`#tool-search`, handled by `public/js/app.js`) and the sidebar
+  search available on tool pages (`public/js/sidebar-search.js`). Users reported: typing queries
+  without accents finds nothing: "contrasena" does not find "Generador de contraseÃ±as", "diseno"
+  does not find the "DiseÃ±o" tools, and "imagenes" does not find "PDF a imÃ¡genes" or the image
+  tools. Searching for a category name such as "conversores" or "finanzas" finds nothing even
+  though those categories exist. On the Calculadora page (`/tools/calculator`), clicking
+  "Buscar" in the sidebar does nothing, while sidebar search works on other tool pages.
+  Requirements: make both the homepage search and the sidebar search case-insensitive and
+  accent-insensitive (fold diacritics such as Ã¡, Ã©, Ã­, Ã³, Ãº, Ã¼ and Ã±). Match against tool name,
+  description, tags and the human-readable category name (e.g. "MatemÃ¡tica", "DiseÃ±o",
+  "Conversores", "Finanzas"). Matching by category id can stay as an extra. Sidebar search must
+  work on every tool page, including the calculator page. Keep the current empty-query behavior
+  (homepage shows every tool; sidebar shows no results and hides the panel when closed), the
+  "no results" messages, and the close/clear behavior. Keep the implementation in browser-side
+  JavaScript with no new runtime dependencies. Do not edit `data/tools.json` or anything under
+  `tests/`.
+
+setup:
+  - npm ci --ignore-scripts --no-audit --no-fund
+
+checks:
+  - name: search checks
+    command: node tests/search.check.cjs
+    timeoutSec: 60
+
+timeoutSec: 300
+tags: [real-world, javascript, browser, search, toolsbox]
+goldenPatch: toolsbox-accent-search.patch
+protect:
+  - tests
+  - data/tools.json

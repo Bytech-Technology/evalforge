@@ -1,0 +1,45 @@
+# Real-world benchmark: tasks derived from the author's public projects.
+#
+#   repos/ml-website  <- https://github.com/Bytech-Technology/ML_website
+#   repos/toolbox     <- https://github.com/Bytech-Technology/toolBox
+#
+# The oracle and noop agents need no API keys or CLI tools:
+#   evalforge run -a oracle -a noop
+#
+# The opencode agents call the OpenCode CLI (https://opencode.ai) with free
+# models from the `opencode` provider. Remove them if you only want the
+# reference agents.
+version: 1
+
+tasksDir: tasks
+runsDir: .evalforge/runs
+
+defaults:
+  trials: 1
+  concurrency: 2
+  timeoutSec: 300
+  setupTimeoutSec: 300
+
+sandbox:
+  # The ToolBox tasks install their own dependencies in setup, so do not link
+  # a node_modules folder from the host repository into the sandbox.
+  linkNodeModules: false
+
+agents:
+  oracle:
+    adapter: oracle
+
+  noop:
+    adapter: noop
+
+  opencode-deepseek:
+    adapter: command
+    command: opencode
+    args: ["run", "--auto", "--model", "opencode/deepseek-v4.1-flash-free", "{prompt}"]
+    timeoutSec: 420
+
+  opencode-big-pickle:
+    adapter: command
+    command: opencode
+    args: ["run", "--auto", "--model", "opencode/big-pickle", "{prompt}"]
+    timeoutSec: 420

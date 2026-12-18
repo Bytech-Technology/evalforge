@@ -62,6 +62,20 @@ Execution model:
 
 Prompts are adversarial strings for shells: quotes, `&`, `|`, `>`, `%`, newlines. EvalForge never routes `args` through `cmd.exe` or `/bin/sh`; `cross-spawn` passes them as real argv and handles `.cmd` shims. This is covered by an adapter test with a prompt containing `Fix A & B <now> (careful!) "quoted"`. If you need shell features, put them in a wrapper script instead of hoping the prompt survives.
 
+### Windows `.cmd` shims and line breaks
+
+On Windows, `cross-spawn` resolves `.cmd`/`.bat` shims (for example `opencode.cmd`, installed by npm) through `cmd.exe`. `cmd.exe` cannot receive an argument that contains a line break, so a prompt with `\n` fails with:
+
+```text
+Arguments cannot contain line breaks when executed through cmd.exe
+```
+
+This is a platform limitation, not an EvalForge escaping bug. Options:
+
+- Keep task prompts on one line. In YAML, use a folded scalar (`prompt: >-`) so the prompt is a single line; this is what the [real-world example](https://github.com/Bytech-Technology/evalforge/tree/main/examples/real-world) does.
+- Point `command` at the underlying `.exe` directly (for example the OpenCode binary) when it accepts the same arguments.
+- Use a wrapper script that reads `EVALFORGE_PROMPT` and passes it to the CLI in a way that supports newlines.
+
 ### Examples
 
 Verify each tool's flags against your installed version; they change.

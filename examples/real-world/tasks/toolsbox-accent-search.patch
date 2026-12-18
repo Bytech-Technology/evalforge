@@ -1,0 +1,139 @@
+diff --git a/public/js/app.js b/public/js/app.js
+index cafbbb2..e6d7eb3 100644
+--- a/public/js/app.js
++++ b/public/js/app.js
+@@ -4,7 +4,7 @@ const categorySections = document.querySelectorAll(".category-section");
+ const searchEmpty = document.getElementById("search-empty");
+ 
+ searchInput.addEventListener("input", () => {
+-    const search = searchInput.value.trim().toLowerCase();
++    const search = normalizeSearchText(searchInput.value);
+     let totalResults = 0;
+ 
+     // =====================================================
+@@ -31,10 +31,13 @@ searchInput.addEventListener("input", () => {
+     // =====================================================
+     toolCards.forEach(card => {
+ 
+-        const name = card.dataset.name || "";
+-        const description = card.dataset.description || "";
+-        const tags = card.dataset.tags || "";
+-        const category = card.closest(".category-section")?.dataset.category || "";
++        const name = normalizeSearchText(card.dataset.name);
++        const description = normalizeSearchText(card.dataset.description);
++        const tags = normalizeSearchText(card.dataset.tags);
++        const section = card.closest(".category-section");
++        const category = normalizeSearchText(
++            `${section?.dataset.category || ""} ${section?.dataset.categoryName || ""}`
++        );
+         const matches = name.includes(search) || description.includes(search) || tags.includes(search) || category.includes(search);
+ 
+         if (matches) {
+diff --git a/public/js/search-text.js b/public/js/search-text.js
+new file mode 100644
+index 0000000..ca07838
+--- /dev/null
++++ b/public/js/search-text.js
+@@ -0,0 +1,13 @@
++/* =====================================================
++   NORMALIZAR TEXTO PARA BÚSQUEDAS
++   Minúsculas, sin acentos y sin espacios sobrantes.
++   ===================================================== */
++
++function normalizeSearchText(value) {
++    return String(value || "")
++        .normalize("NFD")
++        .replace(/[\u0300-\u036f]/g, "")
++        .toLowerCase()
++        .trim()
++        .replace(/\s+/g, " ");
++}
+diff --git a/public/js/sidebar-search.js b/public/js/sidebar-search.js
+index 11135a9..80bbfbe 100644
+--- a/public/js/sidebar-search.js
++++ b/public/js/sidebar-search.js
+@@ -33,7 +33,7 @@ if ( searchButton && searchPanel && searchInput && searchResults) {
+        BUSCAR
+        ===================================================== */
+     searchInput.addEventListener("input", () => {
+-        const search = searchInput.value.trim().toLowerCase();
++        const search = normalizeSearchText(searchInput.value);
+         searchResults.innerHTML = "";
+ 
+         if (!search) {
+@@ -43,10 +43,12 @@ if ( searchButton && searchPanel && searchInput && searchResults) {
+         let totalResults = 0;
+ 
+         sidebarTools.forEach(tool => {
+-            const name = tool.dataset.name || "";
+-            const description = tool.dataset.description || "";
+-            const tags = tool.dataset.tags || "";
+-            const category = tool.dataset.category || "";
++            const name = normalizeSearchText(tool.dataset.name);
++            const description = normalizeSearchText(tool.dataset.description);
++            const tags = normalizeSearchText(tool.dataset.tags);
++            const category = normalizeSearchText(
++                `${tool.dataset.category || ""} ${tool.dataset.categoryName || ""}`
++            );
+             const matches = name.includes(search) || description.includes(search) || tags.includes(search) || category.includes(search);
+ 
+             if (matches) {
+diff --git a/views/index.ejs b/views/index.ejs
+index c4f280e..10d7737 100644
+--- a/views/index.ejs
++++ b/views/index.ejs
+@@ -29,7 +29,7 @@
+     <!-- CATEGORÍAS -->
+     <section class="categories-section">
+         <% categories.forEach(category => { %>
+-            <div class="tools-section category-section" data-category="<%= category.id %>">
++            <div class="tools-section category-section" data-category="<%= category.id %>" data-category-name="<%= category.name %>">
+                 <div class="section-header">
+                     <div>
+                         <h2>
+@@ -63,6 +63,7 @@
+     </section>
+ </main>
+ 
++<script src="/js/search-text.js"></script>
+ <script src="/js/app.js"></script>
+ </body>
+ </html>
+\ No newline at end of file
+diff --git a/views/partials/tool-sidebar.ejs b/views/partials/tool-sidebar.ejs
+index 31294ad..d3b16fa 100644
+--- a/views/partials/tool-sidebar.ejs
++++ b/views/partials/tool-sidebar.ejs
+@@ -53,6 +53,7 @@
+                                 data-description="<%= categoryTool.description.toLowerCase() %>"
+                                 data-tags="<%= categoryTool.tags.join(' ').toLowerCase() %>"
+                                 data-category="<%= category.id.toLowerCase() %>"
++                                data-category-name="<%= category.name %>"
+                             >
+                                 <%= categoryTool.name %>
+                             </a>
+diff --git a/views/tools/calculator.ejs b/views/tools/calculator.ejs
+index 8aad6a6..a3a8fe7 100644
+--- a/views/tools/calculator.ejs
++++ b/views/tools/calculator.ejs
+@@ -38,5 +38,7 @@
+ 
+ </div>
+ 
++<script src="/js/search-text.js"></script>
++<script src="/js/sidebar-search.js"></script>
+ </body>
+ </html>
+\ No newline at end of file
+diff --git a/views/tools/tool.ejs b/views/tools/tool.ejs
+index e6d3102..36288f9 100644
+--- a/views/tools/tool.ejs
++++ b/views/tools/tool.ejs
+@@ -38,6 +38,7 @@
+     </main>
+ 
+ </div>
++<script src="/js/search-text.js"></script>
+ <script src="/js/sidebar-search.js"></script>
+ 
+ </body>

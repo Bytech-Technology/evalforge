@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ML Obras | Construcción, Reformas y Mantenimiento en Chascomús</title>
+  <meta name="description" content="ML Obras, más de 20 años de experiencia en construcción, reformas, instalaciones, ampliaciones y mantenimiento integral. Chascomús, Buenos Aires. Presupuesto sin cargo." />
+  <meta name="author" content="Marcelo Lezcano" />
+  <meta name="theme-color" content="#0F172A" />
+  <script>
+    /* Modo claro/oscuro: aplicar antes del paint para evitar parpadeo */
+    (function () {
+      try {
+        var stored = localStorage.getItem("mlobras-theme");
+        var theme = stored ||
+          (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="canonical" href="__SITE_URL__/" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="ML Obras | Construcción y reformas en Chascomús" />
+  <meta property="og:description" content="Más de 20 años transformando hogares. Construcción, reformas, instalaciones y mantenimiento integral." />
+  <meta property="og:image" content="__SITE_URL__/assets/img/logo.svg" />
+  <meta property="og:url" content="__SITE_URL__/" />
+  <meta property="og:locale" content="es_AR" />
+  <meta property="og:locale:alternate" content="en_US" />
+
+  <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg" />
+  <link rel="apple-touch-icon" href="assets/img/favicon.svg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://maps.googleapis.com" />
+  <link rel="preconnect" href="https://maps.gstatic.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/styles.css" />
+
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "GeneralContractor",
+      "name": "ML Obras",
+      "legalName": "Marcelo Lezcano",
+      "description": "Construcción, reformas, instalaciones, ampliaciones y mantenimiento integral del hogar.",
+"url": "__SITE_URL__/",
+    "logo": "__SITE_URL__/assets/img/logo.svg",
+      "telephone": "+54 11 3308 8871",
+      "email": "marcelolezcano2010@gmail.com",
+      "foundingDate": "2005",
+      "address": {
+        "@type": "PostalAddress",
+        "addressLocality": "Chascomús",
+        "addressRegion": "Buenos Aires",
+        "addressCountry": "AR"
+      },
+      "areaServed": "Chascomús y zona",
+      "priceRange": "$$",
+      "openingHours": "Mo-Sa 08:00-18:00"
+    }
+  </script>
+</head>
+<body>
+
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <!-- ===== HEADER ===== -->
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#inicio" aria-label="ML Obras - inicio">
+        <svg class="brand__logo" viewBox="0 0 620 140" role="img" aria-label="ML Obras - Construcciones">
+          <defs>
+            <linearGradient id="mlgrad-h" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#3B82F6"/>
+              <stop offset="1" stop-color="#1D4ED8"/>
+            </linearGradient>
+          </defs>
+          <rect x="10" y="20" width="115" height="100" rx="22" fill="url(#mlgrad-h)"/>
+          <g fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter">
+            <path d="M32 96 V44 l24 26 24 -26 V96"/>
+          </g>
+          <g fill="none" stroke="#BFDBFE" stroke-width="9" stroke-linecap="square">
+            <path d="M92 44 V96 H112"/>
+          </g>
+          <g font-family="'Sora','Segoe UI',system-ui,sans-serif">
+            <text x="140" y="72" font-size="46" font-weight="800" fill="currentColor" letter-spacing="0.5">ML OBRAS</text>
+            <text x="150" y="103" font-size="18" font-weight="600" fill="var(--cobalt-600)" letter-spacing="4.5">CONSTRUCCIONES</text>
+          </g>
+        </svg>
+      </a>
+
+      <nav class="nav" id="primary-nav" aria-label="Navegación principal">
+        <a href="#inicio" class="nav__link" data-i18n="nav.home">Inicio</a>
+        <a href="#nosotros" class="nav__link" data-i18n="nav.about">Nosotros</a>
+        <a href="#servicios" class="nav__link" data-i18n="nav.services">Servicios</a>
+        <a href="#portafolio" class="nav__link" data-i18n="nav.portfolio">Portafolio</a>
+        <a href="#contacto" class="nav__link" data-i18n="nav.contact">Contacto</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language / Idioma">
+          <button type="button" class="lang-switch__btn is-active" data-lang="es" aria-pressed="true">ES</button>
+          <span class="lang-switch__sep" aria-hidden="true">/</span>
+          <button type="button" class="lang-switch__btn" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Cambiar tema claro/oscuro">
+          <svg class="icon icon--moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg class="icon icon--sun" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0-7c.55 0 1 .45 1 1v1a1 1 0 0 1-2 0V3c0-.55.45-1 1-1zM4.2 4.2a1 1 0 0 1 1.41 0l.71.71a1 1 0 1 1-1.42 1.42l-.7-.71a1 1 0 0 1 0-1.42zm15.6 0a1 1 0 0 1 0 1.42l-.71.71a1 1 0 1 1-1.42-1.42l.71-.71a1 1 0 0 1 1.42 0zM12 20a1 1 0 0 1 1 1v1a1 1 0 0 1-2 0v-1a1 1 0 0 1 1-1zM2 12a1 1 0 0 1 1-1h1a1 1 0 0 1 0 2H3a1 1 0 0 1-1-1zm18 0a1 1 0 0 1 1-1h1a1 1 0 0 1 0 2h-1a1 1 0 0 1-1-1zM4.91 19.09a1 1 0 0 1 0-1.42l.71-.71a1 1 0 1 1 1.42 1.42l-.71.71a1 1 0 0 1-1.42 0zm14.18 0a1 1 0 0 1-1.42 0l-.71-.71a1 1 0 1 1 1.42-1.42l.71.71a1 1 0 0 1 0 1.42zM11 3a9 9 0 1 0 9 9c0-1.36-.3-2.65-.84-3.8A5 5 0 0 1 15.8 4.84 9 9 0 0 0 11 3z"/></svg>
+        </button>
+
+        <a class="btn btn--whatsapp btn--sm header-wa"
+           data-wa="quote"
+           href="https://wa.me/5491133088871"
+           target="_blank" rel="noopener">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.04 2c-5.46 0-9.9 4.44-9.9 9.9 0 1.75.46 3.45 1.32 4.95L2 22l5.3-1.38a9.86 9.86 0 0 0 4.74 1.2h.01c5.46 0 9.9-4.44 9.9-9.9 0-2.64-1.03-5.13-2.9-7A9.82 9.82 0 0 0 12.04 2zm0 18.02h-.01a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3.14.82.84-3.06-.2-.31a8.18 8.18 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.25-8.24 2.2 0 4.27.86 5.83 2.42a8.19 8.19 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23zm4.52-6.16c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.13-.16.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.01-.38.11-.51.11-.11.25-.29.37-.43.12-.14.16-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.4-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.22.25-.86.85-.86 2.07 0 1.22.89 2.4 1.01 2.56.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.14-1.18-.06-.11-.22-.17-.47-.29z"/></svg>
+          <span data-i18n="nav.cta">Pedí tu presupuesto</span>
+        </a>
+
+        <button class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="primary-nav" aria-label="Abrir menú">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ===== HERO ===== -->
+    <section class="hero" id="inicio">
+      <div class="hero__bg" aria-hidden="true">
+        <div class="hero__slide is-active" data-slide-index="0"></div>
+        <!-- Slides futuras con fotos:
+        <div class="hero__slide" data-slide-index="1" style="background-image:url('assets/img/obras/destacada-1.webp')"></div>
+        -->
+      </div>
+      <div class="container hero__inner">
+        <p class="eyebrow" data-i18n="hero.eyebrow">Construcción · Reformas · Mantenimiento</p>
+        <h1 class="hero__title" data-i18n="hero.title">Transformamos tu hogar en el lugar que soñás</h1>
+        <p class="hero__subtitle" data-i18n="hero.subtitle">
+          Más de 20 años de experiencia en construcción, reformas, instalaciones, ampliaciones y mantenimiento integral para tu casa.
+        </p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" data-wa="quote" href="https://wa.me/5491133088871" target="_blank" rel="noopener">
+            <span data-i18n="hero.ctaPrimary">Pedí tu presupuesto</span>
+          </a>
+          <a class="btn btn--ghost" href="#nosotros" data-i18n="hero.ctaSecondary">Sobre nosotros</a>
+        </div>
+        <ul class="hero__stats" aria-label="Datos">
+          <li><strong>+<b class="stat__val" data-count="20">20</b></strong><span data-i18n="hero.stat1">años de experiencia</span></li>
+          <li><strong>+<b class="stat__val" data-count="__STATS_PROJECTS__">__STATS_PROJECTS__</b></strong><span data-i18n="hero.stat2">proyectos realizados</span></li>
+          <li><strong>Chascomús</strong><span data-i18n="hero.stat3">y zona de cobertura</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ===== NOSOTROS ===== -->
+    <section class="section" id="nosotros">
+      <div class="container">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="about.tag">Sobre nosotros</p>
+          <h2 class="section__title" data-i18n="about.title">Construyendo confianza, calidad y soluciones a medida</h2>
+          <p class="section__lead" data-i18n="about.lead">
+            Somos una empresa familiar con más de 20 años en el rubro. Cada proyecto lo encaramos con dedicación, como si fuera para nuestra propia casa.
+          </p>
+        </header>
+
+        <div class="grid grid--3">
+          <article class="card reveal">
+            <div class="card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V5l-8-3zm-1 14-4-4 1.4-1.4L11 13.2l4.6-4.6L17 10l-6 6z"/></svg>
+            </div>
+            <h3 class="card__title" data-i18n="about.card1.title">Compromiso y Confianza</h3>
+            <p class="card__text" data-i18n="about.card1.text">
+              La calidad está en el trato y en el trabajo. Cumplimos con lo que prometemos, trabajando con honestidad y cuidando tu inversión como si fuera propia.
+            </p>
+          </article>
+
+          <article class="card reveal">
+            <div class="card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 3-1.34 3-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+            </div>
+            <h3 class="card__title" data-i18n="about.card2.title">Experiencia Familiar</h3>
+            <p class="card__text" data-i18n="about.card2.text">
+              Más de 20 años en el rubro. Somos una empresa familiar con trayectoria en construcción y reformas, con dedicación en cada proyecto.
+            </p>
+          </article>
+
+          <article class="card reveal">
+            <div class="card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="m22.7 19-4.5-4.5-2.1 2.1 4.5 4.5c.4.4 1 .4 1.4 0l.7-.7c.4-.4.4-1 0-1.4zM15 11.5 8.5 5H4v4.5L10.5 16 15 11.5z"/></svg>
+            </div>
+            <h3 class="card__title" data-i18n="about.card3.title">Soluciones Integrales</h3>
+            <p class="card__text" data-i18n="about.card3.text">
+              Todo lo que tu hogar necesita: desde instalaciones y mantenimiento hasta ampliaciones y remodelaciones. Nos ocupamos de cada detalle.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== CÓMO TRABAJAMOS ===== -->
+    <section class="section section--alt" id="proceso">
+      <div class="container">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="proceso.tag">Cómo trabajamos</p>
+          <h2 class="section__title" data-i18n="proceso.title">Tu proyecto, paso a paso</h2>
+          <p class="section__lead" data-i18n="proceso.lead">Un proceso claro y transparente, del primer contacto a la entrega final. Sabés en qué etapa estás siempre.</p>
+        </header>
+
+        <div class="steps">
+          <article class="step reveal">
+            <span class="step__num" aria-hidden="true">1</span>
+            <span class="step__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+            </span>
+            <h3 class="step__title" data-i18n="proceso.s1.title">Visita y asesoramiento</h3>
+            <p class="step__text" data-i18n="proceso.s1.text">Nos acercamos a tu casa, escuchamos tu idea y relevamos el lugar. Sin cargo y sin compromiso.</p>
+          </article>
+
+          <article class="step reveal">
+            <span class="step__num" aria-hidden="true">2</span>
+            <span class="step__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 2h9l5 5v15H6V2zm2 2v16h10V8h-4V4H8zm1 8h6v-2H9v2zm0 3h6v-2H9v2zm0 3h5v-2H9v2z"/></svg>
+            </span>
+            <h3 class="step__title" data-i18n="proceso.s2.title">Presupuesto sin cargo</h3>
+            <p class="step__text" data-i18n="proceso.s2.text">Te armamos un presupuesto claro y por escrito, con plazos y materiales, para que decidas tranquilo.</p>
+          </article>
+
+          <article class="step reveal">
+            <span class="step__num" aria-hidden="true">3</span>
+            <span class="step__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M22.7 19 13.6 9.9c.3-.7.4-1.5.4-2.3A6.6 6.6 0 1 0 7.6 14c.7 0 1.5-.1 2.2-.4l9.2 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.4-.4.4-1 0-1.4z"/></svg>
+            </span>
+            <h3 class="step__title" data-i18n="proceso.s3.title">Ejecución y seguimiento</h3>
+            <p class="step__text" data-i18n="proceso.s3.text">Trabajamos con orden y prolijidad, avisándote en cada etapa. Vos seguís tu obra de cerca.</p>
+          </article>
+
+          <article class="step reveal">
+            <span class="step__num" aria-hidden="true">4</span>
+            <span class="step__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V5l-8-3zm-1 14-4-4 1.4-1.4L11 13.2l4.6-4.6L17 10l-6 6z"/></svg>
+            </span>
+            <h3 class="step__title" data-i18n="proceso.s4.title">Entrega y garantía</h3>
+            <p class="step__text" data-i18n="proceso.s4.text">Entregamos todo limpio y terminado, y quedamos a disposición ante cualquier consulta posterior.</p>
+          </article>
+        </div>
+
+        <div class="section__cta">
+          <a class="btn btn--primary" data-wa="quote" href="https://wa.me/5491133088871" target="_blank" rel="noopener">
+            <span data-i18n="proceso.cta">Arrancá tu proyecto</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== SERVICIOS ===== -->
+    <section class="section section--alt" id="servicios">
+      <div class="container">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="services.tag">Mis servicios</p>
+          <h2 class="section__title" data-i18n="services.title">Soluciones completas para tu casa</h2>
+          <p class="section__lead" data-i18n="services.lead">
+            Desde obras nuevas hasta mantenimientos generales, brindamos servicios confiables, eficientes y personalizados para mejorar cada rincón de tu hogar. Combinamos experiencia, materiales de calidad y compromiso en cada proyecto.
+          </p>
+        </header>
+
+        <div class="grid grid--4">
+          <article class="service reveal">
+            <div class="service__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 21V9l9-6 9 6v12h-6v-7H9v7H3z"/></svg>
+            </div>
+            <h3 class="service__title" data-i18n="services.s1.title">Construcción</h3>
+            <p class="service__text" data-i18n="services.s1.text">Obras nuevas, ampliaciones y estructuras con materiales de calidad y terminaciones cuidadas.</p>
+          </article>
+
+          <article class="service reveal">
+            <div class="service__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="m21 6.5-3-3-9.5 9.5-2.5-2.5-1.4 1.4L8 16l13-9.5zM3 20h18v2H3z"/></svg>
+            </div>
+            <h3 class="service__title" data-i18n="services.s2.title">Reformas</h3>
+            <p class="service__text" data-i18n="services.s2.text">Remodelación de baños, cocinas, fachadas y patios, optimizando cada espacio.</p>
+          </article>
+
+          <article class="service reveal">
+            <div class="service__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M14 3h-2v9.6a4 4 0 1 0 2 0V3zm4 0v4h2V5l3 3-3 3V9h-2v6h-2V3h2zm-10 0h2v4H8V3z"/></svg>
+            </div>
+            <h3 class="service__title" data-i18n="services.s3.title">Instalaciones</h3>
+            <p class="service__text" data-i18n="services.s3.text">Electricidad, plomería, gas y climatización, ejecutadas con seguridad y prolijidad.</p>
+          </article>
+
+          <article class="service reveal">
+            <div class="service__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M22.7 19.3 13.4 10l1.4-1.4 1.4 1.4 1.4-1.4-1.4-1.4 1.4-1.4 2.8 2.8 1.4-1.4-4.2-4.2-2.8 2.8-1.4-1.4-1.4 1.4 1.4 1.4-1.4 1.4-1.4-1.4-1.4 1.4 9.3 9.3c.4.4 1 .4 1.4 0l.9-.9c.4-.4.4-1 0-1.4zM2.7 5.4 7 1.1l2.8 2.8L8.4 5.3 9.8 6.7 8.4 8.1 7 6.7 5.6 8.1 2.8 5.3z"/></svg>
+            </div>
+            <h3 class="service__title" data-i18n="services.s4.title">Mantenimiento</h3>
+            <p class="service__text" data-i18n="services.s4.text">Servicio integral y periódico para conservar tu hogar en perfecto estado.</p>
+          </article>
+        </div>
+
+        <div class="section__cta">
+          <a class="btn btn--primary" data-wa="quote" href="https://wa.me/5491133088871" target="_blank" rel="noopener" data-i18n="services.cta">Consultá por tu proyecto</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== PORTAFOLIO ===== -->
+    <section class="section" id="portafolio">
+      <div class="container">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="portfolio.tag">Mis proyectos</p>
+          <h2 class="section__title" data-i18n="portfolio.title">Trabajos realizados</h2>
+          <p class="section__lead" data-i18n="portfolio.lead">
+            Conocé algunos de nuestros proyectos en baños, cocinas, fachadas, patios e instalaciones. Calidad, detalle y satisfacción del cliente en cada obra.
+          </p>
+        </header>
+
+        <div class="filters" role="group" aria-label="Filtros de proyectos">
+          <button class="filter is-active" data-filter="all" aria-pressed="true" data-i18n="portfolio.filter.all">Todos</button>
+          <button class="filter" data-filter="bath" aria-pressed="false" data-i18n="portfolio.filter.bath">Baños</button>
+          <button class="filter" data-filter="kitchen" aria-pressed="false" data-i18n="portfolio.filter.kitchen">Cocinas</button>
+          <button class="filter" data-filter="facade" aria-pressed="false" data-i18n="portfolio.filter.facade">Fachadas</button>
+          <button class="filter" data-filter="patio" aria-pressed="false" data-i18n="portfolio.filter.patio">Patios</button>
+          <button class="filter" data-filter="install" aria-pressed="false" data-i18n="portfolio.filter.install">Instalaciones</button>
+        </div>
+
+        <div class="portfolio" id="portfolio-grid">
+          <button class="portfolio__item reveal" data-cat="bath" data-desc-key="portfolio.p1" data-i18n-aria="portfolio.item" aria-label="Ver proyecto de baño">
+            <span class="portfolio__tag" data-i18n="portfolio.filter.bath">Baños</span>
+            <span class="portfolio__ph ph--bath" aria-hidden="true"></span>
+          </button>
+          <button class="portfolio__item reveal" data-cat="kitchen" data-desc-key="portfolio.p2" aria-label="Ver proyecto de cocina">
+            <span class="portfolio__tag" data-i18n="portfolio.filter.kitchen">Cocinas</span>
+            <span class="portfolio__ph ph--kitchen" aria-hidden="true"></span>
+          </button>
+          <button class="portfolio__item reveal" data-cat="facade" data-desc-key="portfolio.p3" aria-label="Ver proyecto de fachada">
+            <span class="portfolio__tag" data-i18n="portfolio.filter.facade">Fachadas</span>
+            <span class="portfolio__ph ph--facade" aria-hidden="true"></span>
+          </button>
+          <button class="portfolio__item reveal" data-cat="patio" data-desc-key="portfolio.p4" aria-label="Ver proyecto de patio">
+            <span class="portfolio__tag" data-i18n="portfolio.filter.patio">Patios</span>
+            <span class="portfolio__ph ph--patio" aria-hidden="true"></span>
+          </button>
+          <button class="portfolio__item reveal" data-cat="install" data-desc-key="portfolio.p5" aria-label="Ver proyecto de instalación">
+            <span class="portfolio__tag" data-i18n="portfolio.filter.install">Instalaciones</span>
+            <span class="portfolio__ph ph--install" aria-hidden="true"></span>
+          </button>
+          <button class="portfolio__item reveal" data-cat="bath" data-desc-key="portfolio.p6" aria-label="Ver proyecto de baño">
+            <span class="portfolio__tag" data-i18n="portfolio.filter.bath">Baños</span>
+            <span class="portfolio__ph ph--bath2" aria-hidden="true"></span>
+          </button>
+          <button class="portfolio__item reveal" data-cat="kitchen" data-desc-key="portfolio.p7" aria-label="Ver proyecto de cocina">
+            <span class="portfolio__tag" data-i18n="portfolio.filter.kitchen">Cocinas</span>
+            <span class="portfolio__ph ph--kitchen2" aria-hidden="true"></span>
+          </button>
+          <button class="portfolio__item reveal" data-cat="facade" data-desc-key="portfolio.p8" aria-label="Ver proyecto de fachada">
+            <span class="portfolio__tag" data-i18n="portfolio.filter.facade">Fachadas</span>
+            <span class="portfolio__ph ph--facade2" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== TESTIMONIOS ===== -->
+    <section class="section section--alt" id="testimonios">
+      <div class="container">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="testimonials.tag">Testimonios</p>
+          <h2 class="section__title" data-i18n="testimonials.title">Lo que dicen nuestros clientes</h2>
+          <p class="section__lead" data-i18n="testimonials.lead">La confianza se construye obra tras obra. Estas son algunas opiniones de quienes ya trabajaron con nosotros.</p>
+        </header>
+
+        <div class="carousel reveal">
+          <div class="carousel__viewport">
+            <div class="carousel__track" id="quotes-track">
+              <article class="quote carousel__slide">
+                <div class="quote__stars" aria-label="5 de 5">★★★★★</div>
+                <p class="quote__text" data-i18n="testimonials.t1.text">“Nos reformaron el baño completo y quedó impecable. Cumplieron los plazos y dejaron todo limpio. Muy recomendables.”</p>
+                <footer class="quote__author">
+                  <span class="quote__avatar" aria-hidden="true">LG</span>
+                  <span><strong data-i18n="testimonials.t1.name">Laura G.</strong><small data-i18n="testimonials.t1.role">Chascomús</small></span>
+                </footer>
+              </article>
+
+              <article class="quote carousel__slide">
+                <div class="quote__stars" aria-label="5 de 5">★★★★★</div>
+                <p class="quote__text" data-i18n="testimonials.t2.text">“Hicieron la ampliación de nuestra casa. Excelente trato, prolijidad y materiales de primera. Un equipo de confianza.”</p>
+                <footer class="quote__author">
+                  <span class="quote__avatar" aria-hidden="true">RM</span>
+                  <span><strong data-i18n="testimonials.t2.name">Roberto M.</strong><small data-i18n="testimonials.t2.role">Lezama</small></span>
+                </footer>
+              </article>
+
+              <article class="quote carousel__slide">
+                <div class="quote__stars x45" aria-label="4,5 de 5">★★★★★</div>
+                <p class="quote__text" data-i18n="testimonials.t3.text">“Renovaron la cocina y las instalaciones. Siempre atentos a cada detalle y muy claros con el presupuesto.”</p>
+                <footer class="quote__author">
+                  <span class="quote__avatar" aria-hidden="true">SP</span>
+                  <span><strong data-i18n="testimonials.t3.name">Silvina P.</strong><small data-i18n="testimonials.t3.role">Chascomús</small></span>
+                </footer>
+              </article>
+
+              <article class="quote carousel__slide">
+                <div class="quote__stars" aria-label="4 de 5">★★★★☆</div>
+                <p class="quote__text" data-i18n="testimonials.t4.text">“Hicieron la instalación eléctrica completa de la casa. Trabajo prolijo, seguro y en el plazo acordado.”</p>
+                <footer class="quote__author">
+                  <span class="quote__avatar" aria-hidden="true">MD</span>
+                  <span><strong data-i18n="testimonials.t4.name">Marcos D.</strong><small data-i18n="testimonials.t4.role">Castelli</small></span>
+                </footer>
+              </article>
+
+              <article class="quote carousel__slide">
+                <div class="quote__stars" aria-label="5 de 5">★★★★★</div>
+                <p class="quote__text" data-i18n="testimonials.t5.text">“Reformaron el patio y quedó hermoso. Precios claros, cero sorpresas y terminaron antes de lo previsto.”</p>
+                <footer class="quote__author">
+                  <span class="quote__avatar" aria-hidden="true">CF</span>
+                  <span><strong data-i18n="testimonials.t5.name">Carolina F.</strong><small data-i18n="testimonials.t5.role">Ranchos</small></span>
+                </footer>
+              </article>
+
+              <article class="quote carousel__slide">
+                <div class="quote__stars x45" aria-label="4,5 de 5">★★★★★</div>
+                <p class="quote__text" data-i18n="testimonials.t6.text">“Revoque y pintura de toda la fachada. Impecable el trabajo y la atención en cada consulta.”</p>
+                <footer class="quote__author">
+                  <span class="quote__avatar" aria-hidden="true">JR</span>
+                  <span><strong data-i18n="testimonials.t6.name">Jorge R.</strong><small data-i18n="testimonials.t6.role">Dolores</small></span>
+                </footer>
+              </article>
+            </div>
+          </div>
+
+          <div class="carousel__controls">
+            <button class="carousel__btn carousel__btn--prev" id="quotes-prev" type="button" data-i18n-aria="carousel.prev" aria-label="Testimonio anterior">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+            </button>
+            <div class="carousel__dots" id="quotes-dots" role="group" aria-label="Testimonios"></div>
+            <button class="carousel__btn carousel__btn--next" id="quotes-next" type="button" data-i18n-aria="carousel.next" aria-label="Testimonio siguiente">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.6 7.4 10 6l6 6-6 6-1.4-1.4L13.2 12z"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== FAQ ===== -->
+    <section class="section" id="faq">
+      <div class="container">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="faq.tag">Preguntas frecuentes</p>
+          <h2 class="section__title" data-i18n="faq.title">Resolvemos tus dudas</h2>
+        </header>
+
+        <div class="faq">
+          <div class="faq__item reveal">
+            <button class="faq__q" type="button" aria-expanded="false" aria-controls="faq-a1" id="faq-q1">
+              <span data-i18n="faq.q1">¿El presupuesto tiene costo?</span>
+              <span class="faq__icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq__answer" id="faq-a1" role="region" aria-labelledby="faq-q1">
+              <div class="faq__answer-inner">
+                <p class="faq__text" data-i18n="faq.a1">No. El presupuesto y la visita de asesoramiento son sin cargo y sin compromiso.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq__item reveal">
+            <button class="faq__q" type="button" aria-expanded="false" aria-controls="faq-a2" id="faq-q2">
+              <span data-i18n="faq.q2">¿Qué zonas cubren?</span>
+              <span class="faq__icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq__answer" id="faq-a2" role="region" aria-labelledby="faq-q2">
+              <div class="faq__answer-inner">
+                <p class="faq__text" data-i18n="faq.a2">Trabajamos en Chascomús y localidades cercanas de la zona. Consultanos por tu ubicación.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq__item reveal">
+            <button class="faq__q" type="button" aria-expanded="false" aria-controls="faq-a3" id="faq-q3">
+              <span data-i18n="faq.q3">¿Cuánto demora una obra?</span>
+              <span class="faq__icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq__answer" id="faq-a3" role="region" aria-labelledby="faq-q3">
+              <div class="faq__answer-inner">
+                <p class="faq__text" data-i18n="faq.a3">Depende del tipo y tamaño del proyecto. En la visita te damos un plazo estimado claro antes de comenzar.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq__item reveal">
+            <button class="faq__q" type="button" aria-expanded="false" aria-controls="faq-a4" id="faq-q4">
+              <span data-i18n="faq.q4">¿Trabajan con materiales propios o del cliente?</span>
+              <span class="faq__icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq__answer" id="faq-a4" role="region" aria-labelledby="faq-q4">
+              <div class="faq__answer-inner">
+                <p class="faq__text" data-i18n="faq.a4">Podemos encargarnos de todo, incluida la compra de materiales de calidad, o trabajar con los que aporte el cliente.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq__item reveal">
+            <button class="faq__q" type="button" aria-expanded="false" aria-controls="faq-a5" id="faq-q5">
+              <span data-i18n="faq.q5">¿Ofrecen garantía por el trabajo?</span>
+              <span class="faq__icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq__answer" id="faq-a5" role="region" aria-labelledby="faq-q5">
+              <div class="faq__answer-inner">
+                <p class="faq__text" data-i18n="faq.a5">Sí. Respaldamos cada trabajo realizado y quedamos a disposición ante cualquier consulta posterior.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== CONTACTO ===== -->
+    <section class="section section--dark" id="contacto">
+      <div class="container contact">
+        <div class="contact__intro">
+          <p class="eyebrow eyebrow--light" data-i18n="contact.tag">Contacto</p>
+          <h2 class="section__title section__title--light" data-i18n="contact.title">¿Tenés un proyecto en mente?</h2>
+          <p class="section__lead section__lead--light" data-i18n="contact.lead">
+            Escribinos para solicitar un presupuesto, hacer una consulta o coordinar una visita. Respondemos rápido y con atención personalizada.
+          </p>
+
+          <ul class="contact__list">
+            <li>
+              <span class="contact__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></span>
+              <span><strong data-i18n="contact.addressLabel">Dirección</strong><br>Chascomús, Buenos Aires</span>
+            </li>
+            <li>
+              <span class="contact__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg></span>
+              <span><strong data-i18n="contact.emailLabel">Correo</strong><br><a href="mailto:marcelolezcano2010@gmail.com">marcelolezcano2010@gmail.com</a></span>
+            </li>
+            <li>
+              <span class="contact__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg></span>
+              <span><strong data-i18n="contact.hoursLabel">Horarios</strong><br><span data-i18n="contact.hours">Lunes a Sábado de 8 a 18 h</span></span>
+            </li>
+          </ul>
+
+          <div class="social-row" aria-label="Redes sociales">
+            <!-- @ml:facebook -->
+            <a class="social-chip" href="__FB_URL__" target="_blank" rel="noopener" aria-label="Facebook">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 13.5h2.5l1-4H14v-2c0-1.1.4-2 2-2h1.5V2.5H14C11.8 2.5 10 4.3 10 6.5v3H7.5v4H10v9h4v-9z"/></svg>
+            </a>
+            <!-- /@ml:facebook -->
+            <!-- @ml:instagram -->
+            <a class="social-chip" href="__IG_URL__" target="_blank" rel="noopener" aria-label="Instagram">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 8.6A3.4 3.4 0 1 0 15.4 12 3.4 3.4 0 0 0 12 8.6zm0 5.6A2.2 2.2 0 1 1 14.2 12 2.2 2.2 0 0 1 12 14.2zm4.8-5.7a.8.8 0 1 1-.8-.8.8.8 0 0 1 .8.8zM12 5c-1.9 0-2.1 0-2.9 0s-2 .4-2.7 1a3.7 3.7 0 0 0-1.1 2.6c0 .8-.1 1-.1 2.9s0 2.1.1 2.9a3.7 3.7 0 0 0 1.1 2.6 3.7 3.7 0 0 0 2.6 1.1c.8 0 1 .1 2.9.1s2.1 0 2.9-.1a3.7 3.7 0 0 0 2.6-1.1 3.7 3.7 0 0 0 1.1-2.6c.1-.8.1-1 .1-2.9s0-2.1-.1-2.9a3.7 3.7 0 0 0-1.1-2.6 3.7 3.7 0 0 0-2.6-1.1c-.8 0-1-.1-2.9-.1zm0 1.2c1.9 0 2.1 0 2.9.1a2.5 2.5 0 0 1 1.8.7 2.5 2.5 0 0 1 .7 1.8c0 .8.1 1 .1 2.8s0 2.1-.1 2.9a2.5 2.5 0 0 1-.7 1.8 2.5 2.5 0 0 1-1.8.7h-2.9c-.8 0-1-.1-2.9-.1s-2 0-2.8-.1a2.5 2.5 0 0 1-1.8-.7 2.5 2.5 0 0 1-.7-1.8c-.1-.8-.1-1-.1-2.9s0-2 .1-2.8a2.5 2.5 0 0 1 .7-1.8 2.5 2.5 0 0 1 1.8-.7c.8 0 1-.1 2.9-.1z"/></svg>
+            </a>
+            <!-- /@ml:instagram -->
+          </div>
+
+          <div class="map">
+            <iframe
+              title="Mapa de Chascomús"
+              src="https://www.google.com/maps?q=Chascom%C3%BAs,+Buenos+Aires&output=embed"
+              loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+          </div>
+        </div>
+
+        <form class="contact__form" id="contact-form" novalidate>
+          <h3 class="form__title" data-i18n="form.title">Pedí tu presupuesto</h3>
+
+          <div class="field">
+            <label for="name" data-i18n="form.name">Nombre</label>
+            <input id="name" name="name" type="text" required autocomplete="name" />
+          </div>
+
+          <div class="field">
+            <label for="email" data-i18n="form.email">Correo (opcional)</label>
+            <input id="email" name="email" type="email" autocomplete="email" />
+          </div>
+
+          <div class="field">
+            <label for="service" data-i18n="form.service">Tipo de servicio</label>
+            <select id="service" name="service">
+              <option data-i18n="services.s1.title">Construcción</option>
+              <option data-i18n="services.s2.title">Reformas</option>
+              <option data-i18n="services.s3.title">Instalaciones</option>
+              <option data-i18n="services.s4.title">Mantenimiento</option>
+              <option data-i18n="form.serviceOther">Otro / Varios</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="message" data-i18n="form.message">Mensaje</label>
+            <textarea id="message" name="message" rows="4" required></textarea>
+          </div>
+
+          <button type="submit" class="btn btn--whatsapp btn--block">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.04 2c-5.46 0-9.9 4.44-9.9 9.9 0 1.75.46 3.45 1.32 4.95L2 22l5.3-1.38a9.86 9.86 0 0 0 4.74 1.2h.01c5.46 0 9.9-4.44 9.9-9.9 0-2.64-1.03-5.13-2.9-7A9.82 9.82 0 0 0 12.04 2zm4.52 11.86c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.13-.16.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.01-.38.11-.51.11-.11.25-.29.37-.43.12-.14.16-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.4-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.22.25-.86.85-.86 2.07 0 1.22.89 2.4 1.01 2.56.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.14-1.18-.06-.11-.22-.17-.47-.29z"/></svg>
+            <span data-i18n="form.submit">Enviar por WhatsApp</span>
+          </button>
+
+          <p class="form__note" data-i18n="form.note">Al enviar se abrirá WhatsApp con tu mensaje ya escrito. También podés escribirnos directamente.</p>
+          <p class="form__feedback" id="form-feedback" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ===== FOOTER ===== -->
+  <footer class="site-footer">
+    <div class="container footer__inner">
+      <div class="footer__brand">
+        <svg class="footer__logo" viewBox="0 0 620 140" role="img" aria-label="ML Obras - Construcciones">
+            <defs>
+              <linearGradient id="mlgrad-f" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#3B82F6"/>
+                <stop offset="1" stop-color="#1D4ED8"/>
+              </linearGradient>
+            </defs>
+            <rect x="10" y="20" width="115" height="100" rx="22" fill="url(#mlgrad-f)"/>
+            <g fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter">
+              <path d="M32 96 V44 l24 26 24 -26 V96"/>
+            </g>
+            <g fill="none" stroke="#BFDBFE" stroke-width="9" stroke-linecap="square">
+              <path d="M92 44 V96 H112"/>
+            </g>
+            <g font-family="'Sora','Segoe UI',system-ui,sans-serif">
+              <text x="140" y="72" font-size="46" font-weight="800" fill="currentColor" letter-spacing="0.5">ML OBRAS</text>
+              <text x="150" y="103" font-size="18" font-weight="600" fill="var(--cobalt-600)" letter-spacing="4.5">CONSTRUCCIONES</text>
+            </g>
+          </svg>
+        <p data-i18n="footer.desc">Construcción, reformas, instalaciones y mantenimiento integral en Chascomús y zona.</p>
+      </div>
+
+      <nav class="footer__nav" aria-label="Footer">
+        <a href="#nosotros" data-i18n="nav.about">Nosotros</a>
+        <a href="#servicios" data-i18n="nav.services">Servicios</a>
+        <a href="#portafolio" data-i18n="nav.portfolio">Portafolio</a>
+        <a href="#contacto" data-i18n="nav.contact">Contacto</a>
+      </nav>
+
+      <div class="footer__contact">
+        <a href="mailto:marcelolezcano2010@gmail.com">marcelolezcano2010@gmail.com</a>
+        <span>Chascomús, Buenos Aires</span>
+
+        <div class="social-row social-row--footer" aria-label="Redes sociales">
+          <!-- @ml:facebook -->
+          <a class="social-chip" href="__FB_URL__" target="_blank" rel="noopener" aria-label="Facebook">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 13.5h2.5l1-4H14v-2c0-1.1.4-2 2-2h1.5V2.5H14C11.8 2.5 10 4.3 10 6.5v3H7.5v4H10v9h4v-9z"/></svg>
+          </a>
+          <!-- /@ml:facebook -->
+          <!-- @ml:instagram -->
+          <a class="social-chip" href="__IG_URL__" target="_blank" rel="noopener" aria-label="Instagram">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 8.6A3.4 3.4 0 1 0 15.4 12 3.4 3.4 0 0 0 12 8.6zm0 5.6A2.2 2.2 0 1 1 14.2 12 2.2 2.2 0 0 1 12 14.2zm4.8-5.7a.8.8 0 1 1-.8-.8.8.8 0 0 1 .8.8zM12 5c-1.9 0-2.1 0-2.9 0s-2 .4-2.7 1a3.7 3.7 0 0 0-1.1 2.6c0 .8-.1 1-.1 2.9s0 2.1.1 2.9a3.7 3.7 0 0 0 1.1 2.6 3.7 3.7 0 0 0 2.6 1.1c.8 0 1 .1 2.9.1s2.1 0 2.9-.1a3.7 3.7 0 0 0 2.6-1.1 3.7 3.7 0 0 0 1.1-2.6c.1-.8.1-1 .1-2.9s0-2.1-.1-2.9a3.7 3.7 0 0 0-1.1-2.6 3.7 3.7 0 0 0-2.6-1.1c-.8 0-1-.1-2.9-.1zm0 1.2c1.9 0 2.1 0 2.9.1a2.5 2.5 0 0 1 1.8.7 2.5 2.5 0 0 1 .7 1.8c0 .8.1 1 .1 2.8s0 2.1-.1 2.9a2.5 2.5 0 0 1-.7 1.8 2.5 2.5 0 0 1-1.8.7h-2.9c-.8 0-1-.1-2.9-.1s-2 0-2.8-.1a2.5 2.5 0 0 1-1.8-.7 2.5 2.5 0 0 1-.7-1.8c-.1-.8-.1-1-.1-2.9s0-2 .1-2.8a2.5 2.5 0 0 1 .7-1.8 2.5 2.5 0 0 1 1.8-.7c.8 0 1-.1 2.9-.1z"/></svg>
+          </a>
+          <!-- /@ml:instagram -->
+        </div>
+      </div>
+    </div>
+
+    <div class="container footer__bottom">
+      <p>© <span id="year">2025</span> ML Obras · Marcelo Lezcano. <span data-i18n="footer.rights">Todos los derechos reservados.</span></p>
+      <p data-i18n="footer.credit">Desarrollado por Bytech Technology.</p>
+    </div>
+  </footer>
+
+  <!-- ===== VOLVER ARRIBA ===== -->
+  <button class="to-top" id="to-top" type="button" data-i18n-aria="misc.top" aria-label="Volver arriba">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.4 14.4 12 8.8l5.6 5.6-1.4 1.4L12 11.6l-4.2 4.2z"/></svg>
+  </button>
+
+  <!-- ===== FLOTANTE WHATSAPP ===== -->
+  <a class="whatsapp-float" data-wa="float" href="https://wa.me/5491133088871" target="_blank" rel="noopener"
+     aria-label="Escribinos por WhatsApp">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.04 2c-5.46 0-9.9 4.44-9.9 9.9 0 1.75.46 3.45 1.32 4.95L2 22l5.3-1.38a9.86 9.86 0 0 0 4.74 1.2h.01c5.46 0 9.9-4.44 9.9-9.9 0-2.64-1.03-5.13-2.9-7A9.82 9.82 0 0 0 12.04 2zm4.52 11.86c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.13-.16.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.01-.38.11-.51.11-.11.25-.29.37-.43.12-.14.16-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.4-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.22.25-.86.85-.86 2.07 0 1.22.89 2.4 1.01 2.56.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.14-1.18-.06-.11-.22-.17-.47-.29z"/></svg>
+  </a>
+
+  <!-- ===== CTA MÓVIL ===== -->
+  <div class="mobile-cta" id="mobile-cta" aria-label="Contacto rápido">
+    <a class="btn btn--whatsapp btn--block" data-wa="quote" href="https://wa.me/5491133088871" target="_blank" rel="noopener">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.04 2c-5.46 0-9.9 4.44-9.9 9.9 0 1.75.46 3.45 1.32 4.95L2 22l5.3-1.38a9.86 9.86 0 0 0 4.74 1.2h.01c5.46 0 9.9-4.44 9.9-9.9 0-2.64-1.03-5.13-2.9-7A9.82 9.82 0 0 0 12.04 2zm4.52 11.86c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.13-.16.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.01-.38.11-.51.11-.11.25-.29.37-.43.12-.14.16-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.4-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.22.25-.86.85-.86 2.07 0 1.22.89 2.4 1.01 2.56.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.14-1.18-.06-.11-.22-.17-.47-.29z"/></svg>
+      <span data-i18n="hero.ctaPrimary">Pedí tu presupuesto</span>
+    </a>
+  </div>
+
+  <!-- ===== LIGHTBOX ===== -->
+  <div class="lightbox" id="lightbox" hidden>
+    <button class="lightbox__close" id="lightbox-close" aria-label="Cerrar">&times;</button>
+    <div class="lightbox__content" id="lightbox-content">
+      <div class="lightbox__media" id="lightbox-media"></div>
+<div class="lightbox__caption">
+            <div class="lightbox__info">
+              <span class="lightbox__tag" id="lightbox-tag"></span>
+              <p class="lightbox__desc" id="lightbox-desc"></p>
+            </div>
+            <a class="btn btn--whatsapp btn--sm lightbox__wa" data-wa="quote" href="https://wa.me/5491133088871" target="_blank" rel="noopener">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.04 2c-5.46 0-9.9 4.44-9.9 9.9 0 1.75.46 3.45 1.32 4.95L2 22l5.3-1.38a9.86 9.86 0 0 0 4.74 1.2h.01c5.46 0 9.9-4.44 9.9-9.9 0-2.64-1.03-5.13-2.9-7A9.82 9.82 0 0 0 12.04 2zm4.52 11.86c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.13-.16.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.01-.38.11-.51.11-.11.25-.29.37-.43.12-.14.16-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.4-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.22.25-.86.85-.86 2.07 0 1.22.89 2.4 1.01 2.56.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.14-1.18-.06-.11-.22-.17-.47-.29z"/></svg>
+          <span data-i18n="lightbox.cta">Quiero algo similar</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/i18n.js" defer></script>
+  <script src="js/main.js" defer></script>
+</body>
+</html>

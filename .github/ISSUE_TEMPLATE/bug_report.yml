@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in EvalForge does not work as documented.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please do not include API keys, private repository contents or other secrets.
+        For security vulnerabilities, use the [security policy](https://github.com/Bytech-Technology/evalforge/blob/main/SECURITY.md) instead of a public issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+      placeholder: The run finished with...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Commands, config and task files needed to reproduce it. Redact secrets and private code.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Terminal output, check output or the relevant part of `run.json`. Redact secrets.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: EvalForge version
+      description: Output of `evalforge --version`.
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      description: Output of `node --version`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11, Ubuntu 24.04, macOS 15...
+    validations:
+      required: true
+  - type: dropdown
+    id: adapter
+    attributes:
+      label: Agent adapter
+      options:
+        - oracle
+        - noop
+        - command
+        - openai
+        - not adapter-specific
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and the docs.
+          required: true
+        - label: I removed API keys, tokens and private code from this report.
+          required: true
