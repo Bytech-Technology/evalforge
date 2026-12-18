@@ -4,7 +4,7 @@ Thanks for helping make coding-agent evaluation more honest and reproducible. Co
 
 ## Development setup
 
-Requirements: **Node.js 20+** and **git** on `PATH`.
+Requirements: **Node.js 22.12+** (22 or 24 LTS) and **git** on `PATH`.
 
 ```bash
 git clone https://github.com/Bytech-Technology/evalforge.git

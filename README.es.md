@@ -5,7 +5,7 @@
 [![CI](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/evalforge-cli.svg)](https://www.npmjs.com/package/evalforge-cli)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE)
-[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
 **Un arnés de evaluación local para agentes de programación.** Definí tareas reproducibles contra repositorios reales, ejecutá cualquier agente en sandboxes aislados, calificá el resultado con checks ejecutables y convertí cada trial en evidencia: aprobado/reprobado, checks, diff, transcript, tokens, latencia y costo — en tu terminal y en un reporte HTML autocontenido.
 
@@ -72,7 +72,7 @@ Principios de diseño:
 
 ## Inicio rápido
 
-Requisitos: **Node.js 20 o superior** y **git** disponible en el `PATH`.
+Requisitos: **Node.js 22.12 o superior** (22 o 24 LTS) y **git** disponible en el `PATH`.
 
 ```bash
 # 1. Crear un proyecto de ejemplo ejecutable en ./mi-benchmark (un paquete Node.js chico con un bug + una tarea)

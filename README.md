@@ -5,7 +5,7 @@
 [![CI](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/evalforge-cli.svg)](https://www.npmjs.com/package/evalforge-cli)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE)
-[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
 **A local benchmark harness for coding agents.** Define reproducible tasks against real repositories, run any agent against them in isolated sandboxes, grade the result with executable checks, and turn every trial into evidence: pass/fail, checks, diff, transcript, tokens, latency and cost — in your terminal and in a self-contained HTML report.
 
@@ -72,7 +72,7 @@ Design principles:
 
 ## Quick start
 
-Requirements: **Node.js 20 or newer** and **git** available on `PATH`.
+Requirements: **Node.js 22.12 or newer** (22 or 24 LTS) and **git** available on `PATH`.
 
 ```bash
 # 1. Scaffold a runnable sample project (a tiny buggy Node.js package + one task)
