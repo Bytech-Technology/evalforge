@@ -52,7 +52,9 @@ export function formatTrialLines(trial: TrialResult): string[] {
         trial.taskId,
         `t${trial.trial}`,
         pc.dim("·"),
-        formatDuration(trial.durationMs),
+        trial.timings
+            ? `${formatDuration(trial.durationMs)} ${pc.dim(`(agent ${formatDuration(trial.timings.agentMs)})`)}`
+            : formatDuration(trial.durationMs),
     ];
     if (trial.diff) {
         parts.push(
@@ -80,6 +82,7 @@ interface AgentRow {
     passed: number;
     trials: number;
     avgDurationMs: number;
+    avgAgentDurationMs: number | null;
     tokens: string;
     cost: string;
     errors: number;
@@ -107,6 +110,14 @@ export function buildConsoleLeaderboard(run: RunResult): AgentRow[] {
             0,
         );
         const totalDuration = trials.reduce((sum, trial) => sum + trial.durationMs, 0);
+        const timedTrials = trials.filter((trial) => trial.timings !== undefined);
+        const avgAgentDurationMs =
+            timedTrials.length > 0
+                ? timedTrials.reduce(
+                      (sum, trial) => sum + (trial.timings?.agentMs ?? 0),
+                      0,
+                  ) / timedTrials.length
+                : null;
         const errors = trials.filter((trial) => {
             const failedOutcome =
                 trial.agentOutcome !== undefined && trial.agentOutcome.status !== "completed";
@@ -122,6 +133,7 @@ export function buildConsoleLeaderboard(run: RunResult): AgentRow[] {
             passed,
             trials: trials.length,
             avgDurationMs: trials.length > 0 ? totalDuration / trials.length : 0,
+            avgAgentDurationMs,
             tokens: hasTokens
                 ? `${formatTokens(inputTokens)} / ${formatTokens(outputTokens)}`
                 : "-",
@@ -146,13 +158,15 @@ export function formatRunSummary(run: RunResult): string {
         row.agent,
         formatPercent(row.passRate),
         `${row.passed}/${row.trials}`,
-        formatDuration(row.avgDurationMs),
+        row.avgAgentDurationMs === null
+            ? formatDuration(row.avgDurationMs)
+            : `${formatDuration(row.avgAgentDurationMs)} / ${formatDuration(row.avgDurationMs)}`,
         row.tokens,
         row.cost,
         String(row.errors),
     ]);
     const table = renderTable(
-        ["Agent", "Pass rate", "Passed", "Avg time", "Tokens in / out", "Cost", "Errors"],
+        ["Agent", "Pass rate", "Passed", "Avg agent / total", "Tokens in / out", "Cost", "Errors"],
         rows,
         ["left", "right", "right", "right", "right", "right", "right"],
     );

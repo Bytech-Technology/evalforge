@@ -2,6 +2,21 @@ import type { AgentOutcome } from "../adapters/types.js";
 import type { CheckResult } from "./checks.js";
 import type { DiffStats } from "./sandbox.js";
 
+export type TrialPhase = "sandbox" | "setup" | "agent" | "protect" | "checks" | "diff";
+
+/**
+ * Desglose del tiempo de un trial. `durationMs` sigue siendo el tiempo total de pared;
+ * estos valores permiten separar la latencia del agente del costo de infraestructura.
+ */
+export interface TrialTimings {
+    sandboxMs: number;
+    setupMs: number;
+    agentMs: number;
+    protectMs: number;
+    checksMs: number;
+    diffMs: number;
+}
+
 export interface TrialResult {
     id: string;
     agent: string;
@@ -15,6 +30,8 @@ export interface TrialResult {
     agentOutcome?: AgentOutcome;
     diff: DiffStats | null;
     durationMs: number;
+    /** Opcional para seguir leyendo runs guardados antes de la versión 0.2. */
+    timings?: TrialTimings;
     startedAt: string;
     finishedAt: string;
     sandboxPath?: string;
@@ -26,6 +43,8 @@ export interface AgentSummary {
     passed: number;
     passRate: number;
     avgDurationMs: number;
+    /** Promedio de `timings.agentMs`; ausente en runs anteriores a 0.2. */
+    avgAgentDurationMs?: number;
     totalDurationMs: number;
     totalCostUsd: number;
     inputTokens: number;

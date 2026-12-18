@@ -28,6 +28,7 @@ interface AgentRollup {
     outputTokens: number;
     totalCostUsd: number;
     avgDurationMs: number;
+    avgAgentDurationMs: number | null;
     perTask: Map<string, { passed: number; total: number }>;
     results: TrialResult[];
 }
@@ -69,6 +70,8 @@ function buildRollups(run: RunResult): AgentRollup[] {
         let outputTokens = 0;
         let totalCostUsd = 0;
         let totalDurationMs = 0;
+        let timedTrials = 0;
+        let agentDurationTotalMs = 0;
 
         for (const trial of results) {
             const bucket = perTask.get(trial.taskId) ?? { passed: 0, total: 0 };
@@ -79,6 +82,10 @@ function buildRollups(run: RunResult): AgentRollup[] {
             }
             perTask.set(trial.taskId, bucket);
             totalDurationMs += trial.durationMs;
+            if (trial.timings) {
+                timedTrials += 1;
+                agentDurationTotalMs += trial.timings.agentMs;
+            }
             if (trial.agentOutcome?.costUsd !== undefined) {
                 hasCost = true;
                 totalCostUsd += trial.agentOutcome.costUsd;
@@ -111,6 +118,7 @@ function buildRollups(run: RunResult): AgentRollup[] {
             outputTokens,
             totalCostUsd,
             avgDurationMs: results.length > 0 ? totalDurationMs / results.length : 0,
+            avgAgentDurationMs: timedTrials > 0 ? agentDurationTotalMs / timedTrials : null,
             perTask,
             results,
         };
@@ -141,7 +149,8 @@ function leaderboard(run: RunResult, rollups: AgentRollup[]): string {
         { label: "Agent", align: "left" },
         ...run.tasks.map((task) => ({ label: task.id, align: "center" as const, task: true })),
         { label: "Pass rate", align: "right" },
-        { label: "Avg time", align: "right" },
+        { label: "Agent time", align: "right" },
+        { label: "Total time", align: "right" },
         { label: "Tokens in / out", align: "right" },
         { label: "Est. cost", align: "right" },
     ];
@@ -187,6 +196,7 @@ function leaderboard(run: RunResult, rollups: AgentRollup[]): string {
                 </div>
                 <div class="bar" role="img" aria-label="${formatPercent(rate)} pass rate"><span class="${rateClass(rollup.passed, rollup.trials)}" style="width:${ratePct.toFixed(1)}%"></span></div>
               </td>
+              <td class="num">${rollup.avgAgentDurationMs === null ? "—" : formatDuration(rollup.avgAgentDurationMs)}</td>
               <td class="num">${formatDuration(rollup.avgDurationMs)}</td>
               <td class="num">${tokens}</td>
               <td class="num">${cost}</td>
@@ -201,7 +211,7 @@ function leaderboard(run: RunResult, rollups: AgentRollup[]): string {
         <tbody>${rows}</tbody>
       </table>
     </div>
-    <p class="table-note">Ranked by pass rate, then passed trials, then average trial time. Estimated cost only appears when the adapter reports token usage and the agent has pricing configured.</p>`;
+    <p class="table-note">Ranked by pass rate, then passed trials, then average trial time. <strong>Agent time</strong> is the time spent inside the agent adapter; <strong>total time</strong> also includes sandbox creation, setup, protected-path restore, diff and checks. Estimated cost only appears when the adapter reports token usage and the agent has pricing configured.</p>`;
 }
 
 function passAtKSection(rollups: AgentRollup[]): string {
@@ -297,10 +307,49 @@ function diffBlock(trial: TrialResult): string {
     return `<ul class="diff-files">${rows}</ul>`;
 }
 
+function timingsBlock(trial: TrialResult): string {
+    if (!trial.timings) {
+        return "";
+    }
+    const timings = trial.timings;
+    const segments: Array<{ label: string; ms: number; cls: string }> = [
+        { label: "sandbox", ms: timings.sandboxMs, cls: "phase-sandbox" },
+        { label: "setup", ms: timings.setupMs, cls: "phase-setup" },
+        { label: "agent", ms: timings.agentMs, cls: "phase-agent" },
+        { label: "protect", ms: timings.protectMs, cls: "phase-protect" },
+        { label: "checks", ms: timings.checksMs, cls: "phase-checks" },
+        { label: "diff", ms: timings.diffMs, cls: "phase-diff" },
+    ].filter((segment) => segment.ms > 0);
+    const total = segments.reduce((sum, segment) => sum + segment.ms, 0);
+    if (segments.length === 0) {
+        return `<p class="muted small">No timing data recorded.</p>`;
+    }
+    const chips = segments
+        .map(
+            (segment) =>
+                `<span class="timing-chip ${segment.cls}"><span class="timing-dot" aria-hidden="true"></span>${escapeHtml(segment.label)} <strong>${formatDuration(segment.ms)}</strong></span>`,
+        )
+        .join("");
+    const bars = segments
+        .map(
+            (segment) =>
+                `<span class="timing-seg ${segment.cls}" style="width:${((segment.ms / total) * 100).toFixed(2)}%" title="${escapeHtml(segment.label)} ${formatDuration(segment.ms)}"></span>`,
+        )
+        .join("");
+    return `<div class="timings">
+            <div class="timing-chips">${chips}</div>
+            <div class="timing-bar" role="img" aria-label="Trial time breakdown">${bars}</div>
+          </div>`;
+}
+
 function trialBlock(trial: TrialResult): string {
     const status = trial.passed ? "ok" : "bad";
     const label = trial.passed ? "PASS" : "FAIL";
-    const meta: string[] = [formatDuration(trial.durationMs)];
+    const meta: string[] = [
+        trial.timings
+            ? `${formatDuration(trial.durationMs)} (agent ${formatDuration(trial.timings.agentMs)})`
+            : formatDuration(trial.durationMs),
+    ];
     if (trial.diff) {
         const files = trial.diff.filesChanged;
         meta.push(
@@ -348,6 +397,7 @@ function trialBlock(trial: TrialResult): string {
           <div class="trial-body">
             ${errorBox}
             ${outcomeLine}
+            ${trial.timings ? `<h4>Timings</h4>${timingsBlock(trial)}` : ""}
             <h4>Checks</h4>
             ${checkBlock(trial)}
             <h4>Diff</h4>
@@ -512,6 +562,19 @@ td.rate-cell { min-width: 190px; }
 .trial-body { border-top: 1px solid var(--border); padding: 14px 16px 16px; }
 .trial-body h4 { margin: 16px 0 8px; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
 .trial-body h4:first-child { margin-top: 0; }
+.timings { display: grid; gap: 8px; }
+.timing-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.timing-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; background: rgba(0, 0, 0, 0.14); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.timing-chip strong { color: var(--text); font-weight: 650; }
+.timing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--phase, var(--faint)); flex: none; }
+.timing-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.06); }
+.timing-seg { display: block; height: 100%; min-width: 2px; background: var(--phase, var(--faint)); }
+.phase-sandbox { --phase: #8b93a1; }
+.phase-setup { --phase: var(--amber); }
+.phase-agent { --phase: #60a5fa; }
+.phase-protect { --phase: #a78bfa; }
+.phase-checks { --phase: var(--pass); }
+.phase-diff { --phase: #f472b6; }
 .error-box { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; background: var(--fail-bg); border: 1px solid rgba(255, 107, 122, 0.3); color: #ffd5da; border-radius: 9px; padding: 9px 12px; font-size: 13.5px; margin-bottom: 10px; overflow-wrap: anywhere; }
 .error-box strong { color: var(--fail); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

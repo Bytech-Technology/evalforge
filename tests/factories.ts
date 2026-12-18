@@ -26,6 +26,9 @@ export function makeTrial(overrides: TrialOverrides): TrialResult {
     if (overrides.error) {
         trial.error = overrides.error;
     }
+    if (overrides.timings) {
+        trial.timings = overrides.timings;
+    }
     if (overrides.sandboxPath) {
         trial.sandboxPath = overrides.sandboxPath;
     }

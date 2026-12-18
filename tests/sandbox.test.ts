@@ -174,6 +174,33 @@ describe("diff stats and baseline restore", () => {
         }
     });
 
+    it("restores a mix of existing and new protected paths in one call", async () => {
+        const repo = await makeRepo();
+        const sandbox = await createSandbox({ repoDir: repo, linkNodeModules: false });
+        try {
+            await writeFile(path.join(sandbox.dir, "test", "app.test.js"), "// hack\n", "utf8");
+            await writeFile(path.join(sandbox.dir, "src", "app.js"), "export const answer = 0;\n", "utf8");
+            await mkdir(path.join(sandbox.dir, "e2e"), { recursive: true });
+            await writeFile(path.join(sandbox.dir, "e2e", "new.test.js"), "// new\n", "utf8");
+
+            const restored = await restoreBaselinePaths(sandbox.dir, sandbox.baselineSha, [
+                "test",
+                "e2e",
+                "missing-dir",
+            ]);
+            expect(restored).toEqual({ ok: true, output: "" });
+            expect(await readFile(path.join(sandbox.dir, "test", "app.test.js"), "utf8")).toBe(
+                "// test original\n",
+            );
+            expect(await readFile(path.join(sandbox.dir, "src", "app.js"), "utf8")).toBe(
+                "export const answer = 0;\n",
+            );
+            expect(existsSync(path.join(sandbox.dir, "e2e", "new.test.js"))).toBe(false);
+        } finally {
+            await sandbox.cleanup();
+        }
+    });
+
     it("fails clearly when protected paths cannot be restored because there is no git repo", async () => {
         const dir = await tempDir();
         await writeFile(path.join(dir, "file.txt"), "x", "utf8");

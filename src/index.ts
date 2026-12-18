@@ -57,7 +57,9 @@ export type {
     AgentSummary,
     RunResult,
     RunSummary,
+    TrialPhase,
     TrialResult,
+    TrialTimings,
 } from "./core/types.js";
 export {
     createAdapter,

@@ -15,7 +15,7 @@ import {
     type Sandbox,
 } from "./sandbox.js";
 import { summarizeResults } from "./stats.js";
-import type { RunResult, TrialResult } from "./types.js";
+import type { RunResult, TrialPhase, TrialResult, TrialTimings } from "./types.js";
 
 export interface RunSuiteOptions {
     project: LoadedProject;
@@ -49,6 +49,17 @@ export type RunnerEvent =
           taskId: string;
           taskName: string;
           trial: number;
+      }
+    | {
+          type: "trial:phase";
+          index: number;
+          totalTrials: number;
+          agent: string;
+          taskId: string;
+          taskName: string;
+          trial: number;
+          phase: TrialPhase;
+          phaseStartedAt: string;
       }
     | { type: "trial:done"; index: number; totalTrials: number; trial: TrialResult }
     | { type: "run:done"; run: RunResult };
@@ -89,7 +100,31 @@ async function runPool<T, R>(
     return results;
 }
 
-async function executeTrial(job: TrialJob, options: RunSuiteOptions): Promise<TrialResult> {
+const TIMING_KEYS: Record<TrialPhase, keyof TrialTimings> = {
+    sandbox: "sandboxMs",
+    setup: "setupMs",
+    agent: "agentMs",
+    protect: "protectMs",
+    checks: "checksMs",
+    diff: "diffMs",
+};
+
+function emptyTimings(): TrialTimings {
+    return {
+        sandboxMs: 0,
+        setupMs: 0,
+        agentMs: 0,
+        protectMs: 0,
+        checksMs: 0,
+        diffMs: 0,
+    };
+}
+
+async function executeTrial(
+    job: TrialJob,
+    options: RunSuiteOptions,
+    onPhase: (phase: TrialPhase) => void,
+): Promise<TrialResult> {
     const { agent, adapter, loaded, trial } = job;
     const { task, repoDir, goldenPatchPath } = loaded;
     const project = options.project;
@@ -105,6 +140,24 @@ async function executeTrial(job: TrialJob, options: RunSuiteOptions): Promise<Tr
         trial,
         startedAt: started.toISOString(),
     };
+    const timings = emptyTimings();
+    let currentPhase: TrialPhase | null = null;
+    let phaseStartedMs = startedMs;
+
+    const endPhase = (): void => {
+        if (currentPhase === null) {
+            return;
+        }
+        timings[TIMING_KEYS[currentPhase]] += Date.now() - phaseStartedMs;
+        currentPhase = null;
+    };
+
+    const beginPhase = (phase: TrialPhase): void => {
+        endPhase();
+        currentPhase = phase;
+        phaseStartedMs = Date.now();
+        onPhase(phase);
+    };
 
     let sandbox: Sandbox | null = null;
     let result!: TrialResult;
@@ -113,42 +166,48 @@ async function executeTrial(job: TrialJob, options: RunSuiteOptions): Promise<Tr
         const extraExcludes = (project.config.sandbox?.exclude ?? []).map((item) =>
             path.resolve(project.projectRoot, item),
         );
+        beginPhase("sandbox");
         sandbox = await createSandbox({
             repoDir,
             excludePaths: [project.tasksDir, project.runsDir, ...extraExcludes],
             linkNodeModules: runtime.linkNodeModules,
         });
+        endPhase();
 
         const setupLogs: string[] = [];
-        for (const command of task.setup) {
-            const setup = await runShell(command, {
-                cwd: sandbox.dir,
-                timeoutMs: Math.round(runtime.setupTimeoutSec * 1000),
-            });
-            const output = truncateText(formatProcessOutput(setup), runtime.maxOutputChars);
-            setupLogs.push([`$ ${command}`, output].filter(Boolean).join("\n"));
-            if (setup.timedOut || setup.exitCode !== 0) {
-                const finished = new Date();
-                result = {
-                    ...base,
-                    passed: false,
-                    status: "failed",
-                    error: `Setup command failed (exit ${setup.exitCode ?? "null"}${setup.timedOut ? ", timed out" : ""}): ${command}`,
-                    checks: [],
-                    diff: null,
-                    durationMs: finished.getTime() - startedMs,
-                    finishedAt: finished.toISOString(),
-                };
-                if (options.keepSandboxes) {
-                    result.sandboxPath = sandbox.dir;
-                    sandbox = null;
-                }
-                await options.onTrialDone?.(result);
-                return result;
-            }
-        }
         if (task.setup.length > 0) {
+            beginPhase("setup");
+            for (const command of task.setup) {
+                const setup = await runShell(command, {
+                    cwd: sandbox.dir,
+                    timeoutMs: Math.round(runtime.setupTimeoutSec * 1000),
+                });
+                const output = truncateText(formatProcessOutput(setup), runtime.maxOutputChars);
+                setupLogs.push([`$ ${command}`, output].filter(Boolean).join("\n"));
+                if (setup.timedOut || setup.exitCode !== 0) {
+                    endPhase();
+                    const finished = new Date();
+                    result = {
+                        ...base,
+                        passed: false,
+                        status: "failed",
+                        error: `Setup command failed (exit ${setup.exitCode ?? "null"}${setup.timedOut ? ", timed out" : ""}): ${command}`,
+                        checks: [],
+                        diff: null,
+                        durationMs: finished.getTime() - startedMs,
+                        timings: { ...timings },
+                        finishedAt: finished.toISOString(),
+                    };
+                    if (options.keepSandboxes) {
+                        result.sandboxPath = sandbox.dir;
+                        sandbox = null;
+                    }
+                    await options.onTrialDone?.(result);
+                    return result;
+                }
+            }
             sandbox.baselineSha = (await commitBaseline(sandbox.dir)) ?? sandbox.baselineSha;
+            endPhase();
         }
 
         const agentTimeoutSec =
@@ -157,6 +216,7 @@ async function executeTrial(job: TrialJob, options: RunSuiteOptions): Promise<Tr
             project.config.agents[agent]?.timeoutSec ??
             runtime.timeoutSec;
 
+        beginPhase("agent");
         let agentOutcome: AgentOutcome;
         try {
             agentOutcome = await adapter.run({
@@ -176,22 +236,33 @@ async function executeTrial(job: TrialJob, options: RunSuiteOptions): Promise<Tr
                 error: `Adapter crashed: ${(error as Error).message}`,
             };
         }
+        endPhase();
 
         // Las rutas protegidas (p. ej. los tests) vuelven al baseline antes de evaluar:
         // un agente no puede aprobar editando o borrando los checks.
         let protectError: string | null = null;
         if (task.protect.length > 0) {
+            beginPhase("protect");
             const restored = await restoreBaselinePaths(sandbox.dir, sandbox.baselineSha, task.protect);
             if (!restored.ok) {
                 protectError = `Could not restore protected paths (${task.protect.join(", ")}): ${truncateText(restored.output, 400)}`;
             }
+            endPhase();
         }
 
+        // El diff se mide antes de los checks para que los artefactos que generen
+        // (dist, coverage, logs) no se confundan con cambios del agente.
+        beginPhase("diff");
+        const diff = await getDiffStats(sandbox.dir, sandbox.baselineSha);
+        endPhase();
+
+        beginPhase("checks");
         const checks = await runChecks(task.checks, sandbox.dir, {
             defaultTimeoutMs: Math.round(runtime.timeoutSec * 1000),
             maxOutputChars: runtime.maxOutputChars,
         });
-        const diff = await getDiffStats(sandbox.dir, sandbox.baselineSha);
+        endPhase();
+
         const passed =
             agentOutcome.status === "completed" &&
             protectError === null &&
@@ -219,6 +290,7 @@ async function executeTrial(job: TrialJob, options: RunSuiteOptions): Promise<Tr
             agentOutcome,
             diff,
             durationMs: finished.getTime() - startedMs,
+            timings: { ...timings },
             finishedAt: finished.toISOString(),
             ...(failureMessage ? { error: failureMessage } : {}),
         };
@@ -227,6 +299,7 @@ async function executeTrial(job: TrialJob, options: RunSuiteOptions): Promise<Tr
             sandbox = null;
         }
     } catch (error) {
+        endPhase();
         const finished = new Date();
         result = {
             ...base,
@@ -236,6 +309,7 @@ async function executeTrial(job: TrialJob, options: RunSuiteOptions): Promise<Tr
             checks: [],
             diff: null,
             durationMs: finished.getTime() - startedMs,
+            timings: { ...timings },
             finishedAt: finished.toISOString(),
         };
     } finally {
@@ -329,16 +403,29 @@ export async function runSuite(options: RunSuiteOptions): Promise<RunResult> {
     let finishedCount = 0;
     const results = await runPool(jobs, concurrency, async (job) => {
         startedCount += 1;
+        const index = startedCount;
         options.onProgress?.({
             type: "trial:start",
-            index: startedCount,
+            index,
             totalTrials,
             agent: job.agent,
             taskId: job.loaded.task.id,
             taskName: job.loaded.task.name,
             trial: job.trial,
         });
-        const trialResult = await executeTrial(job, options);
+        const trialResult = await executeTrial(job, options, (phase) => {
+            options.onProgress?.({
+                type: "trial:phase",
+                index,
+                totalTrials,
+                agent: job.agent,
+                taskId: job.loaded.task.id,
+                taskName: job.loaded.task.name,
+                trial: job.trial,
+                phase,
+                phaseStartedAt: new Date().toISOString(),
+            });
+        });
         finishedCount += 1;
         options.onProgress?.({
             type: "trial:done",

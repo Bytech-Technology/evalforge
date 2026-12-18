@@ -132,10 +132,21 @@ describe("evalforge CLI", () => {
         const humanRun = await runCli(["run", "-a", "noop", "--no-save"], projectDir);
         expect(humanRun.code).toBe(0);
         expect(humanRun.stdout).toContain("EvalForge run");
-        expect(humanRun.stdout).toContain("FAIL noop");
+        expect(humanRun.stdout).toContain("START noop · fix-slugify t1");
+        expect(humanRun.stdout).toContain("FAIL noop · fix-slugify t1 · ");
+        expect(humanRun.stdout).toContain("(agent 0ms)");
         expect(humanRun.stdout).toContain('reason: check "tests" failed');
         expect(humanRun.stdout).toContain("0/1 trials passed");
         expect(humanRun.stdout).toContain("--no-save");
+
+        const quietRun = await runCli(
+            ["run", "-a", "noop", "--no-save", "--quiet"],
+            projectDir,
+        );
+        expect(quietRun.code).toBe(0);
+        expect(quietRun.stdout).not.toContain("START noop");
+        expect(quietRun.stdout).toContain("FAIL noop");
+        expect(quietRun.stdout).toContain("0/1 trials passed");
         expect(JSON.parse(await readFile(path.join(runDir, "run.json"), "utf8"))).toMatchObject({
             id: parsed.id,
         });

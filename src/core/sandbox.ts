@@ -110,15 +110,39 @@ async function initGitBaseline(dir: string): Promise<string | null> {
     if (init.exitCode !== 0) {
         return null;
     }
-    await runFile("git", ["config", "user.email", "sandbox@evalforge.local"], { cwd: dir, timeoutMs: 10_000 });
-    await runFile("git", ["config", "user.name", "EvalForge Sandbox"], { cwd: dir, timeoutMs: 10_000 });
-    await runFile("git", ["config", "commit.gpgsign", "false"], { cwd: dir, timeoutMs: 10_000 });
-    await runFile("git", ["config", "tag.gpgsign", "false"], { cwd: dir, timeoutMs: 10_000 });
-    // Sin normalizar EOL: el baseline y las rutas restauradas deben quedar byte a byte iguales al repo.
-    await runFile("git", ["config", "core.autocrlf", "false"], { cwd: dir, timeoutMs: 10_000 });
-    await runFile("git", ["config", "core.safecrlf", "false"], { cwd: dir, timeoutMs: 10_000 });
-    // Rutas no-ASCII sin escapar en git diff --numstat.
-    await runFile("git", ["config", "core.quotepath", "false"], { cwd: dir, timeoutMs: 10_000 });
+    // Escribir la configuración local de una sola vez evita 6 procesos de git por sandbox.
+    // Git acepta secciones repetidas; los valores posteriores tienen prioridad.
+    const gitConfig = [
+        "[user]",
+        "\temail = sandbox@evalforge.local",
+        "\tname = EvalForge Sandbox",
+        "[commit]",
+        "\tgpgsign = false",
+        "[tag]",
+        "\tgpgsign = false",
+        "[core]",
+        "\tautocrlf = false",
+        "\tsafecrlf = false",
+        "\tquotepath = false",
+        "",
+    ].join("\n");
+    try {
+        await writeFile(path.join(dir, ".git", "config"), gitConfig, { flag: "a" });
+    } catch {
+        // Fallback: si el archivo no se puede escribir directamente, usar git config.
+        const settings: Array<[string, string]> = [
+            ["user.email", "sandbox@evalforge.local"],
+            ["user.name", "EvalForge Sandbox"],
+            ["commit.gpgsign", "false"],
+            ["tag.gpgsign", "false"],
+            ["core.autocrlf", "false"],
+            ["core.safecrlf", "false"],
+            ["core.quotepath", "false"],
+        ];
+        for (const [key, value] of settings) {
+            await runFile("git", ["config", key, value], { cwd: dir, timeoutMs: 10_000 });
+        }
+    }
     try {
         await mkdir(path.join(dir, ".git", "info"), { recursive: true });
         await writeFile(
@@ -168,17 +192,35 @@ export async function restoreBaselinePaths(
     if (!existsSync(path.join(dir, ".git"))) {
         return { ok: false, output: "the sandbox is not a git repository" };
     }
+    if (protectedPaths.length === 0) {
+        return { ok: true, output: "" };
+    }
     const ref = baselineSha ?? "HEAD";
     const notMatched = /did not match any file\(s\) known to git/i;
     const git = (args: string[]): Promise<ProcessResult> =>
         runFile("git", args, { cwd: dir, timeoutMs: 60_000 });
 
+    // Camino rápido: todas las rutas existen en el baseline. Tres procesos en total
+    // en lugar de tres por cada ruta protegida. Si cualquier paso falla (por ejemplo,
+    // una ruta nueva que no está en el baseline), se cae al fallback por ruta.
+    const reset = await git(["reset", "-q", ref, "--", ...protectedPaths]);
+    if (reset.exitCode === 0) {
+        const checkout = await git(["checkout", "--", ...protectedPaths]);
+        if (checkout.exitCode === 0) {
+            const clean = await git(["clean", "-fdxq", "--", ...protectedPaths]);
+            if (clean.exitCode === 0) {
+                return { ok: true, output: "" };
+            }
+        }
+    }
+
+    // Fallback por ruta: alguna no existía en el baseline (o el pathspec es nuevo).
     for (const protectedPath of protectedPaths) {
         // 1. Índice = baseline para esas rutas. Los archivos que el agente commiteó y no
         //    existían en el baseline salen del índice (quedan como untracked).
-        const reset = await git(["reset", "-q", ref, "--", protectedPath]);
-        if (reset.exitCode !== 0) {
-            const output = formatProcessOutput(reset);
+        const pathReset = await git(["reset", "-q", ref, "--", protectedPath]);
+        if (pathReset.exitCode !== 0) {
+            const output = formatProcessOutput(pathReset);
             if (!notMatched.test(output)) {
                 return { ok: false, output };
             }

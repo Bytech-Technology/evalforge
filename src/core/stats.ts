@@ -88,13 +88,25 @@ export function summarizeResults(results: TrialResult[], durationMs: number): Ru
         }
     }
 
-    const agentSummaries = [...agents.values()].map((entry) => ({
-        ...entry,
-        passRate: entry.trials > 0 ? round4(entry.passed / entry.trials) : 0,
-        avgDurationMs: entry.trials > 0 ? Math.round(entry.totalDurationMs / entry.trials) : 0,
-        totalCostUsd: Math.round(entry.totalCostUsd * 1_000_000) / 1_000_000,
-        passAtK: computePassAtK(trialsByAgent.get(entry.agent) ?? []),
-    }));
+    const agentSummaries = [...agents.values()].map((entry) => {
+        const agentTrials = trialsByAgent.get(entry.agent) ?? [];
+        const timed = agentTrials.filter((trial) => trial.timings !== undefined);
+        const avgAgentDurationMs =
+            timed.length > 0
+                ? Math.round(
+                      timed.reduce((sum, trial) => sum + (trial.timings?.agentMs ?? 0), 0) /
+                          timed.length,
+                  )
+                : undefined;
+        return {
+            ...entry,
+            passRate: entry.trials > 0 ? round4(entry.passed / entry.trials) : 0,
+            avgDurationMs: entry.trials > 0 ? Math.round(entry.totalDurationMs / entry.trials) : 0,
+            ...(avgAgentDurationMs !== undefined ? { avgAgentDurationMs } : {}),
+            totalCostUsd: Math.round(entry.totalCostUsd * 1_000_000) / 1_000_000,
+            passAtK: computePassAtK(agentTrials),
+        };
+    });
 
     const totalTrials = results.length;
     const passedTrials = results.filter((trial) => trial.passed).length;

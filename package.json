@@ -59,6 +59,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench": "tsx scripts/bench.ts",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

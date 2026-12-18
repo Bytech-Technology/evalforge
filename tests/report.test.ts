@@ -199,6 +199,45 @@ describe("renderReport", () => {
         expect(section.indexOf("oracle")).toBeLessThan(section.indexOf("noop"));
     });
 
+    it("shows per-trial phase timings and separates agent time from total time", () => {
+        const timings = {
+            sandboxMs: 300,
+            setupMs: 0,
+            agentMs: 1000,
+            protectMs: 100,
+            checksMs: 900,
+            diffMs: 200,
+        };
+        const timed = makeRun(
+            [
+                makeTrial({
+                    agent: "oracle",
+                    taskId: "slugify",
+                    durationMs: 2500,
+                    timings,
+                }),
+            ],
+            { durationMs: 2500 },
+        );
+        const html = renderReport(timed);
+        expect(html).toContain("Agent time");
+        expect(html).toContain("Total time");
+        expect(html).toContain('<td class="num">1.0s</td>');
+        expect(html).toContain('<td class="num">2.5s</td>');
+        expect(html).toContain("2.5s (agent 1.0s)");
+        expect(html).toContain("timing-chip phase-sandbox");
+        expect(html).toContain("timing-chip phase-agent");
+        expect(html).toContain("timing-chip phase-checks");
+        expect(html).toContain("timing-seg phase-diff");
+        expect(html).not.toContain("timing-chip phase-setup");
+        expect(html).not.toContain("No timing data recorded.");
+
+        const legacy = renderReport(reportRun());
+        expect(legacy).not.toContain("No timing data recorded.");
+        expect(legacy).not.toContain('<div class="timings">');
+        expect(legacy).toContain('<td class="num">—</td>');
+    });
+
     it("tolerates legacy run summaries without passAtK", () => {
         const run = reportRun();
         for (const agent of run.summary.agents) {
@@ -293,6 +332,48 @@ describe("console report", () => {
         );
         expect(failed).toContain("FAIL noop · slugify t1");
         expect(failed).toContain('reason: check "tests" failed');
+    });
+
+    it("formats timings in per-trial lines and the console leaderboard", () => {
+        const timings = {
+            sandboxMs: 300,
+            setupMs: 50,
+            agentMs: 1000,
+            protectMs: 100,
+            checksMs: 900,
+            diffMs: 150,
+        };
+        const lines = stripAnsi(
+            formatTrialLines(
+                makeTrial({
+                    agent: "oracle",
+                    taskId: "slugify",
+                    trial: 2,
+                    passed: true,
+                    durationMs: 2500,
+                    timings,
+                }),
+            ).join("\n"),
+        );
+        expect(lines).toContain("PASS oracle · slugify t2 · 2.5s (agent 1.0s)");
+
+        const run = makeRun([
+            makeTrial({ agent: "oracle", taskId: "slugify", passed: true, durationMs: 2500, timings }),
+            makeTrial({ agent: "legacy", taskId: "slugify", passed: true, durationMs: 1500 }),
+        ]);
+        const rows = buildConsoleLeaderboard(run);
+        expect(rows.find((row) => row.agent === "oracle")).toMatchObject({
+            avgDurationMs: 2500,
+            avgAgentDurationMs: 1000,
+        });
+        expect(rows.find((row) => row.agent === "legacy")).toMatchObject({
+            avgDurationMs: 1500,
+            avgAgentDurationMs: null,
+        });
+        const summary = stripAnsi(formatRunSummary(run));
+        expect(summary).toContain("Avg agent / total");
+        expect(summary).toContain("1.0s / 2.5s");
+        expect(summary).toContain("2/2 trials passed (100.0%)");
     });
 
     it("builds a sorted console leaderboard that hides unknown cost and tokens", () => {

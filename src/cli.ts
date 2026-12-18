@@ -18,6 +18,7 @@ import {
 import type { RunResult } from "./core/types.js";
 import { formatRunSummary, formatTrialLines, renderTable } from "./report/console.js";
 import { renderReport } from "./report/html.js";
+import { ProgressRenderer, trialKey } from "./report/progress.js";
 import { scaffoldProject } from "./scaffold.js";
 import { EvalForgeError } from "./utils/errors.js";
 import {
@@ -40,6 +41,7 @@ interface RunCommandOptions {
     timeout?: number;
     keepSandboxes: boolean;
     json: boolean;
+    quiet: boolean;
     report?: string;
     save: boolean;
     open: boolean;
@@ -227,6 +229,7 @@ export function buildProgram(): Command {
             (value: string) => parseNumber(value, "--timeout"),
         )
         .option("--keep-sandboxes", "keep sandbox directories for debugging", false)
+        .option("--quiet", "hide live progress output (trials, summary and paths are still printed)", false)
         .option("--json", "print the full run result as JSON to stdout", false)
         .option("--report <path>", "write the HTML report to this path")
         .option("--no-save", "do not save the run in runsDir")
@@ -235,46 +238,73 @@ export function buildProgram(): Command {
             const cwd = process.cwd();
             const project = await loadProject(resolveConfigPath(cwd, options.config));
             const json = options.json;
-
-            const run = await runSuite({
-                project,
-                agentNames: options.agent,
-                taskIds: options.task,
-                tags: options.tag,
-                trials: options.trials,
-                concurrency: options.concurrency,
-                timeoutSec: options.timeout,
-                keepSandboxes: options.keepSandboxes,
-                version,
-                onProgress: json
-                    ? undefined
-                    : (event) => {
-                          switch (event.type) {
-                              case "run:start":
-                                  log.title(`EvalForge run ${event.runId}`);
-                                  log.dim(
-                                      `${event.totalTrials} trials · ${event.agents.length} agent${
-                                          event.agents.length === 1 ? "" : "s"
-                                      } · ${event.tasks.length} task${
-                                          event.tasks.length === 1 ? "" : "s"
-                                      } · ${event.trials} trial${event.trials === 1 ? "" : "s"} per task`,
-                                  );
-                                  log.info("");
-                                  break;
-                              case "trial:done":
-                                  for (const line of formatTrialLines(event.trial)) {
-                                      log.info(line);
-                                  }
-                                  break;
-                              case "run:done":
-                                  log.info("");
-                                  log.info(formatRunSummary(event.run));
-                                  break;
-                              default:
-                                  break;
-                          }
-                      },
-            });
+            const progress = json ? null : new ProgressRenderer({ quiet: options.quiet });
+            let run: RunResult;
+            try {
+                run = await runSuite({
+                    project,
+                    agentNames: options.agent,
+                    taskIds: options.task,
+                    tags: options.tag,
+                    trials: options.trials,
+                    concurrency: options.concurrency,
+                    timeoutSec: options.timeout,
+                    keepSandboxes: options.keepSandboxes,
+                    version,
+                    onProgress: json
+                        ? undefined
+                        : (event) => {
+                              switch (event.type) {
+                                  case "run:start":
+                                      log.title(`EvalForge run ${event.runId}`);
+                                      log.dim(
+                                          `${event.totalTrials} trials · ${event.agents.length} agent${
+                                              event.agents.length === 1 ? "" : "s"
+                                          } · ${event.tasks.length} task${
+                                              event.tasks.length === 1 ? "" : "s"
+                                          } · ${event.trials} trial${event.trials === 1 ? "" : "s"} per task`,
+                                      );
+                                      log.info("");
+                                      break;
+                                  case "trial:start":
+                                      progress?.start({
+                                          agent: event.agent,
+                                          taskId: event.taskId,
+                                          trial: event.trial,
+                                      });
+                                      break;
+                                  case "trial:phase":
+                                      progress?.phase(
+                                          trialKey(event.agent, event.taskId, event.trial),
+                                          event.phase,
+                                          Date.parse(event.phaseStartedAt),
+                                      );
+                                      break;
+                                  case "trial:done":
+                                      progress?.done(
+                                          trialKey(
+                                              event.trial.agent,
+                                              event.trial.taskId,
+                                              event.trial.trial,
+                                          ),
+                                      );
+                                      for (const line of formatTrialLines(event.trial)) {
+                                          log.info(line);
+                                      }
+                                      break;
+                                  case "run:done":
+                                      progress?.stop();
+                                      log.info("");
+                                      log.info(formatRunSummary(event.run));
+                                      break;
+                                  default:
+                                      break;
+                              }
+                          },
+                });
+            } finally {
+                progress?.stop();
+            }
 
             const html = renderReport(run);
             let reportPath: string | null = null;
