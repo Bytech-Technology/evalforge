@@ -1,0 +1,630 @@
+# EvalForge
+
+**A local benchmark harness for coding agents.** Define reproducible tasks against real repositories, run any agent against them in isolated sandboxes, grade the result with executable checks, and turn every trial into evidence: pass/fail, checks, diff, transcript, tokens, latency and cost — in your terminal and in a self-contained HTML report.
+
+EvalForge is agent-agnostic and runs entirely on your machine. It ships with built-in adapters for **OpenAI-compatible APIs** (OpenAI, OpenRouter, Ollama, vLLM, …), **any CLI coding agent** (OpenCode, Claude Code, Codex, Aider, your own script) and two reference agents — `oracle` and `noop` — that verify your benchmark is solvable and discriminating before you spend a single token.
+
+```bash
+# 1. Scaffold a runnable sample project in ./my-benchmark (a tiny buggy Node.js package + one task)
+npx evalforge-cli init my-benchmark
+cd my-benchmark
+
+# 2. Inspect the configuration, tasks and repositories
+npx evalforge-cli validate
+
+# 3. Run every configured agent on every task
+npx evalforge-cli run
+
+# 4. Open the report of the latest saved run
+npx evalforge-cli report --open
+```
+
+Prefer the current directory? `npx evalforge-cli init` (without a directory argument) scaffolds into `.`.
+
+---
+
+## Table of contents
+
+- [Why EvalForge](#why-evalforge)
+- [Quick start](#quick-start)
+- [How a trial runs](#how-a-trial-runs)
+- [Scoring](#scoring)
+- [Configuration](#configuration)
+- [Tasks](#tasks)
+- [Agents](#agents)
+- [CLI reference](#cli-reference)
+- [Reports and saved runs](#reports-and-saved-runs)
+- [Security and isolation model](#security-and-isolation-model)
+- [Programmatic API](#programmatic-api)
+- [Development](#development)
+- [Limitations and roadmap](#limitations-and-roadmap)
+- [License](#license)
+
+---
+
+## Why EvalForge
+
+Vendor benchmarks tell you how a model scored on someone else's tasks. They don't tell you whether an agent can fix *your* bug in *your* repository, at what cost, and with what reliability. EvalForge is a small, focused tool for answering that with numbers you can defend:
+
+| You want to know | EvalForge gives you |
+| --- | --- |
+| Does the agent actually solve the task? | Executable checks (`npm test`, `pytest`, `cargo test`, lint, typecheck…) run against the agent's final workspace. Each check has its own exit code, timeout and output. |
+| Could it have passed by cheating? | **Protected paths** (`protect:`) are restored from the baseline *before* checks run and *before* the diff is computed. Editing, deleting or adding tests cannot buy a pass — and the diff shows only the work that survived. |
+| Is it reliable or just lucky? | Run `-n 5` trials per task and compare **pass@1 … pass@k** using the unbiased estimator, not a single lucky sample. |
+| Is the benchmark itself any good? | `oracle` applies the task's golden patch (must pass); `noop` does nothing (must fail). If those two don't disagree, the task is broken, not the agent. |
+| What did it cost? | Token usage and estimated USD cost per trial and per agent, aggregated in the summary, console table and report. |
+| Can I see *why* it failed? | Every trial stores per-check output, failure reason, final diff stats and the agent transcript. The HTML report is a single file with no CDN, no JavaScript dependencies and everything escaped. |
+
+Design principles:
+
+- **Local-first.** No account, no telemetry, no server. Runs are plain JSON on disk.
+- **Reproducible.** Each trial starts from a fresh copy of the repository with a fresh git baseline.
+- **Agent-agnostic.** If it has an HTTP API or a command line, it can be evaluated.
+- **Honest.** A trial only passes when the agent completed, protected paths were restored, and every check exited 0.
+
+## Quick start
+
+Requirements: **Node.js 20 or newer** and **git** available on `PATH`.
+
+```bash
+# 1. Scaffold a runnable sample project (a tiny buggy Node.js package + one task)
+npx evalforge-cli init
+
+# 2. Inspect the configuration, tasks and repositories
+npx evalforge-cli validate
+
+# 3. Run every configured agent on every task
+npx evalforge-cli run
+
+# 4. Open the report of the latest saved run
+npx evalforge-cli report --open
+```
+
+Or install it globally:
+
+```bash
+npm install -g evalforge-cli
+evalforge init my-benchmark
+cd my-benchmark
+evalforge validate
+evalforge run
+```
+
+The generated project needs no API keys. `evalforge run` executes the sample task with two built-in agents:
+
+```text
+EvalForge run 20261218-012355-c25f
+2 trials · 2 agents · 1 task · 1 trial per task
+
+FAIL noop · fix-slugify t1 · 3.8s · +0 -0
+     reason: check "tests" failed
+PASS oracle · fix-slugify t1 · 3.9s · +2 -1
+
+Summary · 1/2 trials passed (50.0%) in 3.9s
+Agent   Pass rate  Passed  Avg time  Tokens in / out  Cost  Errors
+------  ---------  ------  --------  ---------------  ----  ------
+oracle     100.0%     1/1      3.9s                -     -       0
+noop         0.0%     0/1      3.8s                -     -       0
+
+Saved run 20261218-012355-c25f to .evalforge\runs\20261218-012355-c25f
+HTML report: .evalforge\runs\20261218-012355-c25f\report.html
+```
+
+`oracle` passed because the task's golden patch fixes the bug. `noop` failed because the checks catch an untouched repository. With `-n 3` the summary also prints a **pass@k** table.
+
+Now add a real agent to `evalforge.config.yaml` (see [Agents](#agents)) and run:
+
+```bash
+evalforge run -a my-agent -t fix-slugify -n 3
+```
+
+## How a trial runs
+
+Every `agent × task × trial` combination is an independent trial:
+
+1. **Sandbox.** The task's `repo` directory is copied to a fresh temporary directory. `.git`, `.evalforge`, `node_modules`, the project's `tasksDir`/`runsDir`, any `sandbox.exclude` paths and secret `.env*` files are never copied. An existing `node_modules` is symlinked (not copied) into the sandbox when `sandbox.linkNodeModules` is enabled.
+2. **Git baseline.** A brand-new git repository is initialized inside the sandbox and the copied tree is committed as the baseline. Your real repository is never touched.
+3. **Setup (optional).** Each command in the task's `setup` list runs in the sandbox. If one fails or times out, the trial fails immediately without invoking the agent. When setup succeeds, the resulting state becomes the new baseline, so generated files don't pollute the diff.
+4. **Agent.** The configured adapter runs with the task prompt, inside the sandbox, bounded by a timeout (process-tree kill on expiry). Adapters return a status (`completed`, `error`, `timeout`) and a transcript.
+5. **Protect.** Every path listed in `protect` is restored to the baseline: the index is reset to the baseline for those paths, the worktree is checked out from it, and untracked/ignored files inside them are removed. This also defeats an agent that commits its changes: the restore is anchored to the baseline commit SHA, not `HEAD`.
+6. **Checks.** Each check command runs sequentially in the sandbox root through the system shell (`cmd.exe` on Windows, `/bin/sh` elsewhere) with its own timeout. Checks run one after another even if an earlier one fails, so the report shows the complete picture. Checks run *after* `protect`.
+7. **Diff.** The sandbox is staged (`git add -A`, so `.gitignore` rules still apply) and diffed against the baseline commit. The result records changed files, insertions, deletions and binary files.
+8. **Grade, record, clean up.** The trial passes or fails, the sandbox is deleted (unless `--keep-sandboxes` is used), and the result is reported through the progress events.
+
+Trials run in a bounded worker pool (`-j/--concurrency`, default 2), so slow agents don't block the whole run.
+
+## Scoring
+
+A trial **passes** if and only if all three conditions hold:
+
+1. The agent finished with status `completed` (not `error`, not `timeout`).
+2. All `protect` paths were restored successfully (if `protect` is configured).
+3. Every check exited with code `0` and did not time out.
+
+Checks that fail after a completed agent are *task failures*, not agent errors. In the summary, `errors` counts only trials where the agent errored/timed out or the harness failed before/around the agent (for example a failed `setup` command).
+
+### pass@k
+
+With `-n N` trials per task, EvalForge reports an unbiased estimate per agent, averaged over all tasks that have at least `k` trials:
+
+```
+pass@k = 1 - C(n - c, k) / C(n, k)
+```
+
+where `n` is the number of trials for a task and `c` is how many of them passed. For example, 2 passes out of 3 trials gives `pass@1 = 66.7%` and `pass@2 = 100.0%` (with three trials, at least two must be sampled). Values are rounded to four decimals in the JSON summary. With one trial per task, only `pass@1` exists and the pass@k panel is omitted.
+
+Percentages shown as *pass rate* are simply `passed / trials`.
+
+## Configuration
+
+EvalForge looks for `evalforge.config.yaml`, `evalforge.config.yml` or `evalforge.config.json` in the current directory (in that order of priority), or takes `-c/--config <path>`. Tasks are defined separately in `tasksDir` and referenced by id.
+
+```yaml
+version: 1
+
+tasksDir: tasks                  # default: tasks
+runsDir: .evalforge/runs         # default: .evalforge/runs
+
+defaults:
+  trials: 1                      # 1..50, default 1
+  concurrency: 2                 # 1..32, default 2
+  timeoutSec: 300                # agent timeout, default 300
+  setupTimeoutSec: 300           # per setup command, default 300
+  maxOutputChars: 20000          # transcript / check output cap, 500..500000
+
+sandbox:
+  linkNodeModules: true          # symlink the repo's node_modules into the sandbox
+  exclude:                       # extra paths (relative to the project root) never copied
+    - fixtures/large-cache
+
+agents:
+  oracle:
+    adapter: oracle
+  noop:
+    adapter: noop
+  my-agent:
+    adapter: openai
+    model: gpt-4.1-mini
+```
+
+**Timeout precedence for the agent:** `--timeout` (CLI) → `task.timeoutSec` → agent `timeoutSec` → `defaults.timeoutSec` → 300 s.
+**Check timeout:** `check.timeoutSec` → `defaults.timeoutSec` → 300 s.
+
+Paths in the config (`tasksDir`, `runsDir`, `sandbox.exclude`) are resolved relative to the directory containing the config file.
+
+## Tasks
+
+Each task is a YAML or JSON file placed directly in `tasksDir` (for example `tasks/fix-slugify.yaml`). Task ids must be unique across the project.
+
+```yaml
+id: fix-slugify                    # lowercase letters, digits, '-' or '_'
+name: slugify without leading or trailing dashes
+description: >-                    # optional, shown in tooling
+  A small helper module produces slugs with leftover dashes at both ends.
+repo: app                          # repository directory, relative to the project root (default: ".")
+prompt: |                          # the exact prompt sent to the agent
+  The repository in app/ is a small Node.js package. Its test suite is failing...
+setup:                             # optional commands run before the agent (shell, in the sandbox)
+  - npm ci --ignore-scripts
+checks:                            # at least one; all must exit 0
+  - name: tests
+    command: npm test
+  - name: typecheck
+    command: npm run typecheck
+    timeoutSec: 90
+timeoutSec: 120                    # optional agent timeout override for this task
+tags: [sample, bugfix, javascript] # used by --tag filters
+goldenPatch: fix-slugify.patch     # optional, relative to this task file; required by the oracle adapter
+protect:                           # optional paths restored to the baseline before checks and diff
+  - test
+```
+
+| Field | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `id` | yes | — | `^[a-z0-9][a-z0-9_-]*$`, unique. |
+| `name` | yes | — | Human-readable title. |
+| `description` | no | `""` | Free-form. |
+| `repo` | no | `.` | Relative to the project root. |
+| `prompt` | yes | — | Sent verbatim to the agent. |
+| `setup` | no | `[]` | Shell commands run in the sandbox before the agent; a failure fails the trial. |
+| `checks` | yes | — | One or more `{ name, command, timeoutSec? }`; all must succeed. |
+| `timeoutSec` | no | — | Agent timeout for this task. |
+| `tags` | no | `[]` | Filter with `--tag <tag>` (a task matches if it has *any* selected tag). |
+| `goldenPatch` | no | — | Patch file applied by the `oracle` agent; path relative to the task file. |
+| `protect` | no | `[]` | Relative pathspecs (no absolute paths, no `..`, no `.git`, no leading `*`/`**`/`:`); a typo fails loudly instead of silently protecting nothing. |
+
+### Authoring good tasks
+
+- **Start from a real failure.** Copy the repository state *before* the fix, point `repo` at it, and write the prompt like an issue report: symptoms, files, expected behavior. Don't leak the solution.
+- **Make checks decisive.** Prefer the project's real test suite plus typecheck/lint. A check that passes on `noop` protects nothing.
+- **Protect the tests.** If agents can see or edit tests, list their directory in `protect` so the grade always uses the originals. Use pathspecs scoped to the relevant tree (e.g. `test`, `src/**/*.test.ts`).
+- **Prove it with `oracle` and `noop`.** Export the reference fix with `git diff > tasks/fix.patch`, set `goldenPatch`, and run:
+  ```bash
+  evalforge run -a oracle -a noop
+  ```
+  A healthy task has `oracle` passing and `noop` failing. If `oracle` fails, the task is unsolvable as specified; if `noop` passes, the checks are too weak.
+- **Measure reliability.** Use `-n 3` to `-n 5` for final numbers and watch pass@k, not just pass@1.
+- **Keep setup deterministic.** Pin installs, avoid network where possible, and remember setup runs once per trial inside the sandbox.
+
+### Multiple tasks and repositories
+
+A project can contain many tasks, each pointing at its own `repo` (a fixture copy per task, a benchmark of real repositories cloned next to the config, etc.). Filter runs by id or tag:
+
+```bash
+evalforge run -t fix-slugify -t fix-parser
+evalforge run --tag bugfix --tag python -a my-agent -n 3 -j 4
+```
+
+## Agents
+
+Agents are declared under `agents:` as a name mapped to an adapter configuration. Every adapter accepts an optional `timeoutSec`.
+
+### `oracle`
+
+Applies the task's `goldenPatch` with `git apply --whitespace=nowarn --ignore-whitespace` inside the sandbox. Fails clearly if the task has no `goldenPatch`. Use it as a benchmark sanity check.
+
+```yaml
+agents:
+  oracle:
+    adapter: oracle
+```
+
+### `noop`
+
+Does nothing and completes. The expected result on a healthy task is failure of at least one check.
+
+```yaml
+agents:
+  noop:
+    adapter: noop
+```
+
+### `command` — wrap any CLI agent
+
+Spawns an executable inside the sandbox and treats exit code `0` as `completed`. Arguments, environment and working directory are fully controlled:
+
+```yaml
+agents:
+  my-cli-agent:
+    adapter: command
+    command: my-agent          # resolved on PATH; .cmd/.bat shims work on Windows
+    args:
+      - "--prompt"
+      - "{prompt}"
+      - "--cwd"
+      - "{workdir}"
+      - "--print"              # non-interactive mode, auto-approve edits, etc.
+```
+
+Placeholders available in `args`:
+
+| Placeholder | Value |
+| --- | --- |
+| `{prompt}` | The task prompt. |
+| `{workdir}` | Absolute path of the trial sandbox (also the process cwd). |
+| `{taskId}` | The task id. |
+| `{trial}` | 1-based trial number. |
+
+Environment variables injected into the child process (in addition to the inherited environment):
+
+| Variable | Value |
+| --- | --- |
+| `EVALFORGE_PROMPT` | The task prompt. |
+| `EVALFORGE_TASK_ID` | The task id. |
+| `EVALFORGE_WORKDIR` | The sandbox path. |
+| `EVALFORGE_TRIAL` | 1-based trial number. |
+
+Notes:
+
+- Arguments are passed without a shell and are escaped correctly, including on Windows `.cmd` shims. Prompts containing `&`, `|`, `<`, `>` or quotes are safe.
+- The process runs with its stdin closed, so the agent must run non-interactively (for example with auto-approval flags). Use the agent's non-interactive mode.
+- stdout and stderr are captured (capped at 512 KB each) and become the trial transcript; long-running processes and their child processes are killed on timeout.
+- Non-zero exit codes are reported as `error` with the exit code and signal; zero is `completed`.
+
+Below are common patterns. Check each tool's current flags, and remember that the agent must be allowed to edit files inside the sandbox without prompting.
+
+```yaml
+agents:
+  # OpenCode
+  opencode:
+    adapter: command
+    command: opencode
+    args: ["run", "{prompt}"]
+
+  # Claude Code (non-interactive, auto-approve edits)
+  claude-code:
+    adapter: command
+    command: claude
+    args: ["-p", "{prompt}", "--permission-mode", "acceptEdits"]
+
+  # OpenAI Codex CLI
+  codex:
+    adapter: command
+    command: codex
+    args: ["exec", "--full-auto", "{prompt}"]
+
+  # Aider
+  aider:
+    adapter: command
+    command: aider
+    args: ["--yes-always", "--no-auto-commits", "--message", "{prompt}"]
+```
+
+Any API keys or config those CLIs need are inherited from your environment. EvalForge passes the prompt as a real argument (or via `EVALFORGE_PROMPT`), so wrap the CLI in your own small script if you need custom logic:
+
+```yaml
+  custom:
+    adapter: command
+    command: node
+    args: ["./scripts/run-agent.mjs"]
+    # scripts/run-agent.mjs reads process.env.EVALFORGE_PROMPT and cwd = sandbox
+```
+
+> The `command` adapter passes no token usage or cost information; those columns show `—` for it. Exit code 0 is trusted as "completed".
+
+### `openai` — OpenAI-compatible chat completions with file tools
+
+Runs a complete agent loop against any endpoint implementing `POST {baseUrl}/chat/completions` with OpenAI-style `tools` / `tool_calls`. That includes OpenAI, OpenRouter, Groq, Together, Fireworks, local Ollama (`http://localhost:11434/v1`), vLLM, LM Studio and gateways.
+
+```yaml
+agents:
+  gpt:
+    adapter: openai
+    model: gpt-4.1-mini
+    apiKeyEnv: OPENAI_API_KEY          # default: OPENAI_API_KEY
+    maxSteps: 24                       # 1..200, default 24
+    maxOutputTokens: 4096              # optional -> max_tokens
+    temperature: 0.2                   # optional, 0..2
+    pricing:                           # optional, USD per million tokens
+      inputPerMillion: 0.4
+      outputPerMillion: 1.6
+    timeoutSec: 180                    # optional, per-trial agent timeout
+
+  openrouter-sonnet:
+    adapter: openai
+    baseUrl: https://openrouter.ai/api/v1
+    apiKeyEnv: OPENROUTER_API_KEY
+    model: anthropic/claude-sonnet-4.5
+    headers:                           # optional extra request headers
+      HTTP-Referer: https://example.com
+      X-Title: EvalForge
+    pricing:
+      inputPerMillion: 3
+      outputPerMillion: 15
+
+  local-qwen:
+    adapter: openai
+    baseUrl: http://localhost:11434/v1
+    model: qwen2.5-coder:14b
+    # No apiKeyEnv variable set: the request is sent without an Authorization header.
+```
+
+How the loop works:
+
+- Messages start with a short system prompt (work inside the repo, inspect before editing, write full file contents, keep changes minimal, don't touch `.git` or `node_modules`, finish with a summary and no tool calls) followed by the task prompt.
+- The model is offered four function tools: `list_files`, `read_file` (with optional `startLine`/`endLine`), `write_file` (full content) and `delete_file`.
+- **Tools are sandboxed to the trial workspace.** Absolute paths, `..` escapes and symlinks that leave the workspace are rejected. Writes and deletes inside `.git`, `node_modules` and `.evalforge` are refused. Tool errors are returned to the model as tool results so it can recover. `list_files` skips `.git`, `node_modules`, `.evalforge`, `dist` and `coverage`; `read_file` truncates at 60,000 characters.
+- Each API response's `usage.prompt_tokens` / `usage.completion_tokens` is summed across steps. If `pricing` is configured, `costUsd` is computed as `inputTokens / 1e6 * inputPerMillion + outputTokens / 1e6 * outputPerMillion`.
+- The loop finishes when the model replies without tool calls. It fails with status `error` if the model exceeds `maxSteps` without a final answer, on non-2xx responses (with the API's error message), on invalid JSON, or when no `choices[0].message` is present.
+- Timeouts are enforced across the whole trial (`AbortSignal.timeout`), not only per request.
+- The API key is read from the environment variable named by `apiKeyEnv` at run time. If it is unset, the request is sent **without** an `Authorization` header — useful for local servers, and `evalforge validate` prints a warning for it. The key is never written to config, transcripts or reports.
+
+The transcript lists each step concisely (`[step 1] tool read_file src/text.js -> ok`, `[step 2] assistant: …`, `[final] …`), and the full run JSON is what powers the HTML report.
+
+## CLI reference
+
+```text
+evalforge init [dir]                Scaffold a sample project (default: current directory)
+evalforge validate                  Validate config, tasks, repos and golden patches
+evalforge run [options]             Run the benchmark suite
+evalforge runs [options]            List saved runs, newest first
+evalforge report [runId] [options]  Generate the HTML report for a saved run (default: latest)
+```
+
+Global options: `-v, --version`, `-h, --help`.
+
+All commands accept `-c, --config <path>` to point at a config file (otherwise EvalForge searches the current directory).
+
+### `evalforge run`
+
+| Option | Description |
+| --- | --- |
+| `-c, --config <path>` | Config file to use. |
+| `-a, --agent <name>` | Agent to run; repeatable; default: all configured agents. |
+| `-t, --task <id>` | Task id to run; repeatable; default: all tasks (combined with `--tag` by intersection). |
+| `--tag <tag>` | Only tasks having this tag; repeatable (a task matches if it has any of them). |
+| `-n, --trials <count>` | Trials per task per agent (1..50); overrides `defaults.trials`. |
+| `-j, --concurrency <count>` | Maximum trials running in parallel (1..32); overrides `defaults.concurrency`. |
+| `--timeout <seconds>` | Override the agent timeout for every trial (not the checks or setup). |
+| `--keep-sandboxes` | Keep sandbox directories for debugging; paths are recorded on each trial and printed under its result line. |
+| `--json` | Print only the full run result JSON to stdout (progress output is suppressed). |
+| `--report <path>` | Write the HTML report to a custom path (in addition to the default copy in the run folder). |
+| `--no-save` | Do not save the run to `runsDir` (no folder is created; `--report` still works). |
+| `--open` | Open the HTML report in the default browser when the run finishes. |
+
+Exit code is `0` when the run completes, even if trials fail — EvalForge is a benchmark, not a pass/fail gate. It exits `1` when the run cannot be performed: missing or invalid config, unknown agent/task, no tasks matched, invalid options, or I/O failures.
+
+### `evalforge runs`
+
+Lists saved runs with start time (UTC), agents, number of trials, passed trials, duration and total cost. `--json` prints metadata for each run, newest first.
+
+### `evalforge report [runId]`
+
+Re-renders `report.html` for a saved run (default: `latest`). `-o, --output <path>` writes elsewhere; `--open` opens it in the browser. Run ids are validated, so `report` cannot be used to read paths outside `runsDir`.
+
+### `evalforge validate`
+
+Loads the config and every task, checks that each `repo` directory and `goldenPatch` file exists, warns when an `openai` agent's `apiKeyEnv` is not set, lists missing agents/tasks, and exits `1` with a list of problems if anything is wrong. It does not run anything.
+
+## Reports and saved runs
+
+By default every run is saved to `<runsDir>/<runId>/`:
+
+```text
+.evalforge/runs/
+└── 20261218-012355-c25f/
+    ├── run.json      # complete run: config summary, every trial, checks, diff, transcript, tokens, cost
+    └── report.html   # self-contained HTML report (also regenerable with `evalforge report`)
+```
+
+Run ids are UTC-stamped with a random suffix. Writes are atomic (temp file + rename). `run.json` contains no secrets; it does include transcripts, diffs and check output as reported by the agents and commands, so treat saved runs as potentially sensitive.
+
+The HTML report is a single static file with inline CSS and a JSON data island (`<script type="application/json" id="evalforge-run">`) and **no external requests, fonts or scripts**. It includes:
+
+- **Overview:** pass rate and passed/trials, agents, tasks and trials per task, duration and concurrency, estimated cost, and tokens in/out. The leaderboard header also flags agent or harness errors.
+- **Leaderboard:** agents ranked by pass rate, with per-task pass badges, average time, tokens in/out and estimated cost.
+- **pass@k:** shown when agents ran more than one trial per task.
+- **Task coverage:** each task with tags and which agents solved it.
+- **Trial details:** collapsible per-agent sections with every trial: status, failure reason, checks (command, exit code, duration, captured output), diff stats with changed files and transcript.
+
+Every dynamic value (agent names, task names, diffs, transcripts, errors, check output) is HTML-escaped, and the embedded JSON escapes `<` (plus the U+2028/U+2029 line separators), so it cannot close its `<script>` block. Reports can be shared as files or published as static artifacts.
+
+The console output uses the same data:
+
+```text
+PASS oracle · fix-slugify t2 · 4.1s · +2 -1
+FAIL noop · fix-slugify t1 · 3.8s · +0 -0
+     reason: check "tests" failed
+
+Summary · 3/6 trials passed (50.0%) in 11.9s
+Agent   Pass rate  Passed  Avg time  Tokens in / out  Cost  Errors
+------  ---------  ------  --------  ---------------  ----  ------
+oracle     100.0%     3/3      4.2s                -     -       0
+noop         0.0%     0/3      3.7s                -     -       0
+
+pass@k
+  oracle                 pass@1 100.0% · pass@2 100.0% · pass@3 100.0%
+  noop                   pass@1 0.0% · pass@2 0.0% · pass@3 0.0%
+```
+
+## Security and isolation model
+
+EvalForge is designed so that running untrusted agents against untrusted tasks doesn't endanger the host repository or leak obvious secrets. It is a **practical sandbox, not a hardened security boundary**.
+
+What it guarantees:
+
+- **Your repository is never modified.** Agents and checks only ever run in a temporary copy; the copy is deleted after each trial.
+- **No VCS history or installed dependencies are copied.** `.git`, `.evalforge`, `node_modules`, the project's `tasksDir`/`runsDir` and `sandbox.exclude` paths are excluded. A symlinked `node_modules` is read-only in spirit only — see the limits below.
+- **Secret env files stay out.** `.env` and every `.env.*` file are skipped (`.env.example`, `.env.sample`, `.env.template` and `.env.dist` are kept as templates). This applies to every directory in the repository.
+- **Protected paths are enforced server-side.** `protect` restoration is anchored to the baseline commit SHA after the agent finishes, before checks and before the diff. A rogue agent that edits tests, creates new files inside them, stages changes or commits them still gets graded on the original tests. Pathspecs are validated at load time; a path that doesn't match anything in the baseline fails the trial rather than silently passing.
+- **Built-in API tools cannot escape the workspace.** `resolveInside` rejects absolute paths and `..`, write/delete reject `.git`, `node_modules` and `.evalforge`, and parents are checked after resolving symlinks.
+- **Reports are inert.** No external resources, no report JavaScript, all output escaped; the embedded run JSON is serialized with `<`, U+2028 and U+2029 escaped.
+- **Secrets stay in the environment.** API keys are read from env vars per request and never serialized into runs.
+- **Path traversal is rejected** for run ids, `protect` pathspecs and report paths.
+
+What it does **not** guarantee:
+
+- The sandbox is a directory under your OS temp folder, **not a container or VM**. A `command` adapter or a check command runs with your user's privileges and can read anything your user can read (host files, `~/.ssh`, env vars such as API keys) or make network requests. Only use agents and tasks you trust, or run EvalForge inside a container/VM with limited credentials for untrusted code.
+- Symlinking `node_modules` shares the repository's installed dependencies with the sandbox. A malicious sandbox process could modify them on disk. Set `sandbox.linkNodeModules: false` (and install dependencies in `setup` if needed) when evaluating untrusted code.
+- The `openai` adapter's file tools restrict paths, but the model's **reasoning is not confined** to them — it can't execute code itself, only call those four tools. Providers you call receive your prompts and file contents according to their policies.
+- `protect` only covers the paths you list. Protect every directory or file that influences grading (tests, fixtures, snapshot files, check scripts). Test code under `protect` yourself.
+- Check and setup commands are run through the system shell with full shell syntax by design.
+
+## Programmatic API
+
+Everything the CLI does is exported from the `evalforge-cli` package (ESM, TypeScript types included):
+
+```ts
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+    loadProject,
+    renderReport,
+    runSuite,
+    saveRun,
+    summarizeResults,
+    writeFileAtomic,
+} from "evalforge-cli";
+
+const project = await loadProject("evalforge.config.yaml");
+
+const run = await runSuite({
+    project,
+    agentNames: ["oracle", "my-agent"],
+    tags: ["bugfix"],
+    trials: 3,
+    concurrency: 4,
+    version: "0.1.0",
+    onProgress(event) {
+        if (event.type === "trial:done") {
+            const { agent, taskId, trial, passed, durationMs } = event.trial;
+            console.log(`${passed ? "PASS" : "FAIL"} ${agent} ${taskId} t${trial} (${durationMs} ms)`);
+        }
+    },
+});
+
+const dir = await saveRun(project.runsDir, run);
+await writeFileAtomic(path.join(dir, "report.html"), renderReport(run));
+console.log(run.summary.agents.map((a) => `${a.agent}: ${a.passRate} (${a.passAtK})`));
+
+// Pure helpers
+const summary = summarizeResults(run.results, run.durationMs);
+await writeFile("summary.json", JSON.stringify(summary, null, 2));
+```
+
+Main exports:
+
+| Export | Purpose |
+| --- | --- |
+| `loadProject`, `findConfigFile`, `CONFIG_FILE_NAMES` | Load and validate a project. |
+| `runSuite` | Execute a benchmark run and return a `RunResult`; supports filtering, progress callbacks and per-trial hooks. |
+| `summarizeResults`, `passAtK`, `computePassAtK` | Metrics and the unbiased pass@k estimator. |
+| `createSandbox`, `restoreBaselinePaths`, `getDiffStats`, `commitBaseline` | Sandbox lifecycle primitives. |
+| `saveRun`, `loadRun`, `listRuns`, `getLatestRun`, `runDir`, `writeFileAtomic`, `isSafeRunId` | Run storage. |
+| `renderReport` | Build the self-contained HTML report. |
+| `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable` | Console rendering. |
+| `createAdapter`, `executeTool`, `resolveInside`, `FILE_TOOL_DEFINITIONS`, `TOOL_NAMES` | Adapter factory and built-in file tools. |
+| `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, … | Zod schemas for config and tasks. |
+| `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI and scaffolding. |
+
+Types: `RunResult`, `TrialResult`, `RunSummary`, `AgentSummary`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … See `dist/index.d.ts` for the complete surface.
+
+## Development
+
+```bash
+npm install
+npm run dev -- --help      # run the CLI from TypeScript sources (tsx)
+npm run build              # compile src/ to dist/ (tsc)
+npm run typecheck          # tsc --noEmit for src/ and for tests/
+npm test                   # Vitest suite (unit + end-to-end + CLI)
+```
+
+Project layout:
+
+```text
+src/
+  cli.ts              Commander CLI (init, validate, run, runs, report)
+  scaffold.ts         Templates for `evalforge init`
+  config/             Zod schemas (schema.ts) and project/task loading (load.ts)
+  adapters/           Adapter contract, oracle/noop, command, OpenAI-compatible, file tools
+  core/               Sandbox + git baseline, runner pool, checks, stats/pass@k, storage, types
+  report/             Self-contained HTML report and console/table rendering
+  utils/              Process execution, formatting, logging, errors
+tests/                Vitest suites: unit, adapters (HTTP mock server), sandbox, e2e, CLI
+docs/                 Guides: writing tasks, adapters, security model
+tsconfig.test.json    Typechecks the test suite (used by `npm run typecheck`)
+```
+
+The test suite covers the file tools and path escapes, adapter contracts against a local mock chat-completions server (tool loop, usage/cost, errors, timeouts, `maxSteps`), config/task validation, pass@k, storage safety, report escaping and data-island integrity, the anti-cheat `protect` restore, and the full CLI workflow (`init → validate → run → runs → report`).
+
+See [`docs/`](docs/) for deeper guides:
+
+- [`docs/writing-tasks.md`](docs/writing-tasks.md) — authoring tasks that are decisive and fair.
+- [`docs/adapters.md`](docs/adapters.md) — wiring CLI agents and OpenAI-compatible providers.
+- [`docs/security.md`](docs/security.md) — isolation details, threat model and limits.
+
+## Limitations and roadmap
+
+Current scope (v0.1):
+
+- Adapters: `oracle`, `noop`, `command`, `openai`. Custom adapters are possible through the programmatic API (`AgentAdapter`) but not yet auto-loaded from config.
+- The `openai` adapter is a minimal file-tool agent loop (four tools, no shell), not a full coding agent with a terminal; for terminal-capable agents use `command`.
+- Cost is only computed when `pricing` is configured; token counts come from the provider's `usage` field.
+- Reports show the full final diff stats and transcripts, but not full unified patch hunks.
+- No web dashboard, no database, no remote execution: runs are JSON files and HTML documents on disk.
+
+Natural next steps: more first-class adapters (Anthropic Messages, OpenAI Responses, MCP tool servers), storing unified patches, run comparison/diffing, baseline snapshots for CI, and containerized sandboxing.
+
+## License
+
+[MIT](LICENSE). Contributions and task packs are welcome.

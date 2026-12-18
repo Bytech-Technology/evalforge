@@ -1,0 +1,422 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Command, InvalidArgumentError } from "commander";
+import pc from "picocolors";
+import { findConfigFile, loadProject } from "./config/load.js";
+import { runSuite } from "./core/runner.js";
+import {
+    getLatestRun,
+    listRuns,
+    loadRun,
+    runDir,
+    saveRun,
+    writeFileAtomic,
+} from "./core/storage.js";
+import type { RunResult } from "./core/types.js";
+import { formatRunSummary, formatTrialLines, renderTable } from "./report/console.js";
+import { renderReport } from "./report/html.js";
+import { scaffoldProject } from "./scaffold.js";
+import { EvalForgeError } from "./utils/errors.js";
+import {
+    formatDuration,
+    formatPercent,
+    formatUsd,
+    formatUtc,
+} from "./utils/format.js";
+import { log } from "./utils/logger.js";
+import { truncateText } from "./utils/process.js";
+import { getVersion } from "./version.js";
+
+interface RunCommandOptions {
+    config?: string;
+    agent: string[];
+    task: string[];
+    tag: string[];
+    trials?: number;
+    concurrency?: number;
+    timeout?: number;
+    keepSandboxes: boolean;
+    json: boolean;
+    report?: string;
+    save: boolean;
+    open: boolean;
+}
+
+function collect(value: string, previous: string[]): string[] {
+    return [...previous, value];
+}
+
+function parseNumber(value: string, flag: string): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) {
+        throw new InvalidArgumentError(`${flag} must be a number.`);
+    }
+    return parsed;
+}
+
+function resolveConfigPath(cwd: string, explicit?: string): string {
+    if (explicit) {
+        const resolved = path.resolve(cwd, explicit);
+        if (!existsSync(resolved)) {
+            throw new EvalForgeError(`Config file not found: ${resolved}`);
+        }
+        return resolved;
+    }
+    const detected = findConfigFile(cwd);
+    if (!detected) {
+        throw new EvalForgeError(
+            `No evalforge.config.yaml found in ${cwd}. Run "evalforge init" to create a sample project, or pass --config <path>.`,
+        );
+    }
+    return detected;
+}
+
+function displayPath(cwd: string, target: string): string {
+    const rel = path.relative(cwd, target);
+    if (rel === "") {
+        return ".";
+    }
+    return rel.startsWith("..") || path.isAbsolute(rel) ? target : rel;
+}
+
+function openInBrowser(target: string): void {
+    const isWindows = process.platform === "win32";
+    const command = isWindows ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open";
+    const args = isWindows ? ["/c", "start", "", target] : [target];
+    try {
+        const child = spawn(command, args, {
+            stdio: "ignore",
+            detached: true,
+            windowsHide: true,
+        });
+        child.on("error", () => {
+            log.warn(`Could not open the report automatically. Open it manually: ${target}`);
+        });
+        child.unref();
+    } catch {
+        log.warn(`Could not open the report automatically. Open it manually: ${target}`);
+    }
+}
+
+export function buildProgram(): Command {
+    const version = getVersion();
+    const program = new Command();
+
+    program
+        .name("evalforge")
+        .description(
+            "Local benchmark harness for coding agents: reproducible tasks, sandboxed runs, pass/fail checks, cost and token tracking, and shareable HTML reports.",
+        )
+        .version(version, "-v, --version", "print the EvalForge version")
+        .helpOption("-h, --help", "display help for command")
+        .showHelpAfterError("(run with --help for usage)");
+
+    program
+        .command("init")
+        .description("create a sample EvalForge project that runs without API keys")
+        .argument("[dir]", "target directory", ".")
+        .action(async (dir: string) => {
+            const cwd = process.cwd();
+            const target = path.resolve(cwd, dir);
+            const created = await scaffoldProject(target);
+            log.success(`Created EvalForge sample project in ${target}`);
+            for (const file of created) {
+                log.dim(`  ${path.relative(target, file).split(path.sep).join("/")}`);
+            }
+            const rel = displayPath(cwd, target);
+            log.info("");
+            log.title("Next steps:");
+            if (rel !== ".") {
+                log.info(`  cd ${rel}`);
+            }
+            log.info("  evalforge validate");
+            log.info("  evalforge run");
+            log.info("  evalforge report --open");
+        });
+
+    program
+        .command("validate")
+        .description("validate the config, tasks, repos and golden patches")
+        .option("-c, --config <path>", "path to evalforge.config.yaml")
+        .action(async (options: { config?: string }) => {
+            const cwd = process.cwd();
+            const project = await loadProject(resolveConfigPath(cwd, options.config));
+            const agents = Object.entries(project.config.agents);
+            const problems: string[] = [];
+
+            log.title(displayPath(cwd, project.configPath));
+            log.info(
+                `${agents.length} agent${agents.length === 1 ? "" : "s"}: ${
+                    agents.map(([name, agent]) => `${name} (${agent.adapter})`).join(", ") ||
+                    "none configured"
+                }`,
+            );
+            if (agents.length === 0) {
+                problems.push("No agents configured. Add at least one under `agents:`.");
+            }
+
+            log.info(
+                `${project.tasks.length} task${project.tasks.length === 1 ? "" : "s"} in ${displayPath(cwd, project.tasksDir)}:`,
+            );
+            if (project.tasks.length === 0) {
+                problems.push(`No task files found in ${project.tasksDir}.`);
+            }
+
+            for (const loaded of project.tasks) {
+                const { task, repoDir, goldenPatchPath } = loaded;
+                log.info(
+                    `  ${pc.bold(task.id)}  ${task.name}${
+                        task.tags.length > 0 ? pc.dim(`  [${task.tags.join(", ")}]`) : ""
+                    }`,
+                );
+                log.dim(
+                    `    repo: ${task.repo} · checks: ${task.checks
+                        .map((check) => check.name)
+                        .join(", ")}${
+                        task.protect.length > 0 ? ` · protect: ${task.protect.join(", ")}` : ""
+                    }`,
+                );
+                if (!existsSync(repoDir)) {
+                    problems.push(`Task "${task.id}": repo directory not found: ${repoDir}`);
+                }
+                if (goldenPatchPath && !existsSync(goldenPatchPath)) {
+                    problems.push(`Task "${task.id}": goldenPatch not found: ${goldenPatchPath}`);
+                }
+            }
+
+            for (const [name, agent] of agents) {
+                if (agent.adapter !== "openai") {
+                    continue;
+                }
+                if (!process.env[agent.apiKeyEnv]) {
+                    log.warn(
+                        `Agent "${name}": environment variable ${agent.apiKeyEnv} is not set; requests will be sent without an Authorization header.`,
+                    );
+                }
+            }
+
+            if (problems.length > 0) {
+                throw new EvalForgeError(`Validation failed:\n  - ${problems.join("\n  - ")}`);
+            }
+            log.success("Project is valid.");
+        });
+
+    program
+        .command("run")
+        .description("run the benchmark suite across the selected agents and tasks")
+        .option("-c, --config <path>", "path to evalforge.config.yaml")
+        .option("-a, --agent <name>", "agent to run (repeatable; default: all)", collect, [])
+        .option("-t, --task <id>", "task id to run (repeatable; default: all)", collect, [])
+        .option("--tag <tag>", "only run tasks with this tag (repeatable)", collect, [])
+        .option(
+            "-n, --trials <count>",
+            "trials per task per agent (default from config)",
+            (value: string) => parseNumber(value, "--trials"),
+        )
+        .option(
+            "-j, --concurrency <count>",
+            "max trials running in parallel (default from config)",
+            (value: string) => parseNumber(value, "--concurrency"),
+        )
+        .option(
+            "--timeout <seconds>",
+            "override the agent timeout in seconds",
+            (value: string) => parseNumber(value, "--timeout"),
+        )
+        .option("--keep-sandboxes", "keep sandbox directories for debugging", false)
+        .option("--json", "print the full run result as JSON to stdout", false)
+        .option("--report <path>", "write the HTML report to this path")
+        .option("--no-save", "do not save the run in runsDir")
+        .option("--open", "open the HTML report in the browser when the run finishes", false)
+        .action(async (options: RunCommandOptions) => {
+            const cwd = process.cwd();
+            const project = await loadProject(resolveConfigPath(cwd, options.config));
+            const json = options.json;
+
+            const run = await runSuite({
+                project,
+                agentNames: options.agent,
+                taskIds: options.task,
+                tags: options.tag,
+                trials: options.trials,
+                concurrency: options.concurrency,
+                timeoutSec: options.timeout,
+                keepSandboxes: options.keepSandboxes,
+                version,
+                onProgress: json
+                    ? undefined
+                    : (event) => {
+                          switch (event.type) {
+                              case "run:start":
+                                  log.title(`EvalForge run ${event.runId}`);
+                                  log.dim(
+                                      `${event.totalTrials} trials · ${event.agents.length} agent${
+                                          event.agents.length === 1 ? "" : "s"
+                                      } · ${event.tasks.length} task${
+                                          event.tasks.length === 1 ? "" : "s"
+                                      } · ${event.trials} trial${event.trials === 1 ? "" : "s"} per task`,
+                                  );
+                                  log.info("");
+                                  break;
+                              case "trial:done":
+                                  for (const line of formatTrialLines(event.trial)) {
+                                      log.info(line);
+                                  }
+                                  break;
+                              case "run:done":
+                                  log.info("");
+                                  log.info(formatRunSummary(event.run));
+                                  break;
+                              default:
+                                  break;
+                          }
+                      },
+            });
+
+            const html = renderReport(run);
+            let reportPath: string | null = null;
+            if (options.save) {
+                const dir = await saveRun(project.runsDir, run);
+                reportPath = options.report
+                    ? path.resolve(cwd, options.report)
+                    : path.join(dir, "report.html");
+                await writeFileAtomic(reportPath, html);
+            } else if (options.report) {
+                reportPath = path.resolve(cwd, options.report);
+                await writeFileAtomic(reportPath, html);
+            }
+
+            if (json) {
+                process.stdout.write(`${JSON.stringify(run, null, 2)}\n`);
+                return;
+            }
+
+            if (reportPath) {
+                log.info("");
+                if (options.save) {
+                    log.success(
+                        `Saved run ${run.id} to ${displayPath(cwd, runDir(project.runsDir, run.id))}`,
+                    );
+                }
+                log.success(`HTML report: ${displayPath(cwd, reportPath)}`);
+                if (options.save) {
+                    log.dim(`Open it later with: evalforge report ${run.id} --open`);
+                }
+                if (options.open) {
+                    openInBrowser(reportPath);
+                }
+            } else {
+                log.info("");
+                log.dim('Run was not saved (--no-save). Use --report <path> to write an HTML report.');
+            }
+        });
+
+    program
+        .command("runs")
+        .description("list saved runs, newest first")
+        .option("-c, --config <path>", "path to evalforge.config.yaml")
+        .option("--json", "print saved run metadata as JSON", false)
+        .action(async (options: { config?: string; json: boolean }) => {
+            const cwd = process.cwd();
+            const project = await loadProject(resolveConfigPath(cwd, options.config));
+            const runs = await listRuns(project.runsDir);
+            if (options.json) {
+                process.stdout.write(`${JSON.stringify(runs, null, 2)}\n`);
+                return;
+            }
+            if (runs.length === 0) {
+                log.info(
+                    `No saved runs in ${displayPath(cwd, project.runsDir)}. Run "evalforge run" first.`,
+                );
+                return;
+            }
+            const rows = runs.map((item) => [
+                item.id,
+                formatUtc(item.startedAt),
+                truncateText(item.agents.join(", "), 28),
+                String(item.totalTrials),
+                `${item.passedTrials}/${item.totalTrials} (${formatPercent(item.passRate)})`,
+                formatDuration(item.durationMs),
+                item.totalCostUsd > 0 ? formatUsd(item.totalCostUsd) : "-",
+            ]);
+            log.info(
+                renderTable(
+                    ["Run", "Started", "Agents", "Trials", "Passed", "Duration", "Cost"],
+                    rows,
+                    ["left", "left", "left", "right", "right", "right", "right"],
+                ),
+            );
+        });
+
+    program
+        .command("report")
+        .description("generate the HTML report for a saved run (default: the latest one)")
+        .argument("[runId]", "run id (or 'latest')")
+        .option("-c, --config <path>", "path to evalforge.config.yaml")
+        .option(
+            "-o, --output <path>",
+            "write the report to this path instead of runsDir/<runId>/report.html",
+        )
+        .option("--open", "open the report in the browser", false)
+        .action(
+            async (
+                runId: string | undefined,
+                options: { config?: string; output?: string; open: boolean },
+            ) => {
+                const cwd = process.cwd();
+                const project = await loadProject(resolveConfigPath(cwd, options.config));
+                let id = runId;
+                if (!id || id === "latest") {
+                    const latest = await getLatestRun(project.runsDir);
+                    if (!latest) {
+                        throw new EvalForgeError(
+                            `No saved runs in ${project.runsDir}. Run "evalforge run" first.`,
+                        );
+                    }
+                    id = latest.id;
+                }
+                const run: RunResult = await loadRun(project.runsDir, id);
+                const html = renderReport(run);
+                const outputPath = options.output
+                    ? path.resolve(cwd, options.output)
+                    : path.join(runDir(project.runsDir, id), "report.html");
+                await writeFileAtomic(outputPath, html);
+                log.success(
+                    `Report for run ${id} written to ${displayPath(cwd, outputPath)}`,
+                );
+                if (options.open) {
+                    openInBrowser(outputPath);
+                }
+            },
+        );
+
+    return program;
+}
+
+export async function main(argv: string[] = process.argv): Promise<void> {
+    const program = buildProgram();
+    await program.parseAsync(argv);
+}
+
+function isEntryPoint(): boolean {
+    const entry = process.argv[1];
+    if (!entry) {
+        return false;
+    }
+    try {
+        return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+    } catch {
+        return false;
+    }
+}
+
+if (isEntryPoint()) {
+    main().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        log.error(message);
+        process.exitCode = 1;
+    });
+}

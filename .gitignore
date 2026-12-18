@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.evalforge/
+coverage/
+*.tgz
+*.log
+.DS_Store

@@ -1,0 +1,332 @@
+import { describe, expect, it } from "vitest";
+import type { CheckResult } from "../src/core/checks.js";
+import {
+    buildConsoleLeaderboard,
+    formatRunSummary,
+    formatTrialLines,
+    renderTable,
+    trialFailureReason,
+} from "../src/report/console.js";
+import { renderReport } from "../src/report/html.js";
+import { makeOutcome, makeRun, makeTrial } from "./factories.js";
+
+const ANSI = /\u001b\[[0-9;]*m/g;
+
+function stripAnsi(text: string): string {
+    return text.replace(ANSI, "");
+}
+
+function check(overrides: Partial<CheckResult> = {}): CheckResult {
+    return {
+        name: "tests",
+        command: "npm test",
+        passed: true,
+        exitCode: 0,
+        durationMs: 500,
+        timedOut: false,
+        output: "all good",
+        ...overrides,
+    };
+}
+
+const EVIL_AGENT = '<img src=x onerror=alert(1)>';
+const EVIL_NAME = "Fix slugify & <escape>";
+
+function reportRun() {
+    const results = [
+        makeTrial({
+            agent: "oracle",
+            taskId: "slugify",
+            taskName: EVIL_NAME,
+            trial: 1,
+            passed: true,
+            durationMs: 1200,
+            checks: [check()],
+            diff: {
+                filesChanged: 1,
+                insertions: 12,
+                deletions: 3,
+                files: [{ path: "src/text.js", insertions: 12, deletions: 3, binary: false }],
+            },
+            agentOutcome: makeOutcome({
+                tokens: { inputTokens: 1200, outputTokens: 300 },
+                costUsd: 0.0042,
+                transcript: "step 1\n</pre><script>alert('t')</script>",
+            }),
+        }),
+        makeTrial({
+            agent: "oracle",
+            taskId: "cleanup",
+            taskName: "Cleanup",
+            trial: 1,
+            passed: true,
+            durationMs: 800,
+            checks: [check()],
+            agentOutcome: makeOutcome({
+                tokens: { inputTokens: 800, outputTokens: 200 },
+                costUsd: 0.0018,
+            }),
+        }),
+        makeTrial({
+            agent: EVIL_AGENT,
+            taskId: "slugify",
+            taskName: EVIL_NAME,
+            trial: 1,
+            passed: false,
+            durationMs: 3000,
+            checks: [
+                check({
+                    passed: false,
+                    exitCode: 1,
+                    output: '<script>alert("x")</script>',
+                }),
+            ],
+            error: 'Agent crashed: <script>alert("err")</script>',
+            agentOutcome: makeOutcome({ transcript: "bad <b>html</b>" }),
+        }),
+    ];
+    return makeRun(results, { id: "20260101-000000-evil", evalforgeVersion: "9.9.9-test" });
+}
+
+describe("renderReport", () => {
+    it("renders summary metrics, leaderboard, matrix and trial evidence", () => {
+        const run = reportRun();
+        const html = renderReport(run);
+
+        expect(html.startsWith("<!doctype html>")).toBe(true);
+        expect(html).toContain("EvalForge report");
+        expect(html).toContain("20260101-000000-evil");
+        expect(html).toContain("9.9.9-test");
+        expect(html).toContain("2 of 3 trials passed");
+        expect(html).toContain("66.7%");
+        expect(html).toContain("$0.0060");
+        expect(html).toContain("2.5k");
+        expect(html).toContain("2.0k in / 500 out");
+        expect(html).toContain("src/text.js");
+        expect(html).toContain(">+12<");
+        expect(html).toContain(">−3<");
+        expect(html).not.toContain("http://");
+        expect(html).not.toContain("https://");
+    });
+
+    it("ranks agents by pass rate and shows per-task badges", () => {
+        const html = renderReport(reportRun());
+        const table = html.slice(
+            html.indexOf('<table class="leaderboard">'),
+            html.indexOf("</table>", html.indexOf('<table class="leaderboard">')),
+        );
+        expect(table.indexOf('agent-name">oracle')).toBeGreaterThan(-1);
+        expect(table.indexOf('agent-name">oracle')).toBeLessThan(
+            table.indexOf('agent-name">&lt;img src=x onerror=alert(1)&gt;'),
+        );
+        expect(table).toContain('<span class="rank">1</span><span class="agent-name">oracle</span>');
+        expect(table).toContain('<span class="rank">2</span>');
+        // Cada celda de tarea muestra trials pasados / trials totales de ese agente en esa tarea.
+        expect(table).toContain('<span class="badge ok">1/1</span>');
+        expect(table).toContain('<span class="badge bad">0/1</span>');
+        expect(table).toContain('<span class="badge bad">0/0</span>');
+        expect(html).toContain('<span class="pill ok">PASS</span>');
+        expect(html).toContain('<span class="pill bad">FAIL</span>');
+        expect(html).toContain('class="trial ok"');
+        expect(html).toContain('class="trial bad"');
+    });
+
+    it("escapes every dynamic value, including transcripts, errors and check outputs", () => {
+        const run = reportRun();
+        const html = renderReport(run);
+
+        expect(html).not.toContain("<script>alert");
+        expect(html).not.toContain("<img src=x");
+        expect(html).not.toContain("</pre><script>");
+        expect(html).not.toContain("<b>html</b>");
+        expect(html).toContain("Fix slugify &amp; &lt;escape&gt;");
+        expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+        expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
+        expect(html).toContain('Agent crashed: &lt;script&gt;alert(&quot;err&quot;)&lt;/script&gt;');
+        expect(html).toContain("bad &lt;b&gt;html&lt;/b&gt;");
+        expect(html).toContain("&lt;/pre&gt;&lt;script&gt;alert(&#39;t&#39;)&lt;/script&gt;");
+
+        // Solo debe existir el <script> del data island, y su contenido no puede cerrarlo.
+        expect(html.match(/<script/gi)).toHaveLength(1);
+        expect(html.match(/<\/script>/gi)).toHaveLength(1);
+    });
+
+    it("embeds the full run as a parseable JSON data island", () => {
+        const run = reportRun();
+        const html = renderReport(run);
+        const marker = '<script type="application/json" id="evalforge-run">';
+        const start = html.indexOf(marker);
+        expect(start).toBeGreaterThan(-1);
+        const jsonStart = start + marker.length;
+        const end = html.indexOf("</script>", jsonStart);
+        const island = html.slice(jsonStart, end);
+        expect(island).not.toContain("<");
+        expect(JSON.parse(island)).toEqual(run);
+    });
+
+    it("handles an empty run without throwing", () => {
+        const html = renderReport(makeRun([]));
+        expect(html).toContain("No agents were evaluated in this run.");
+        expect(html).toContain("Nothing to show.");
+    });
+
+    it("adds a pass@k panel only when agents run more than one trial per task", () => {
+        const single = renderReport(reportRun());
+        expect(single).not.toContain('id="passk-title"');
+
+        const multi = makeRun(
+            [
+                makeTrial({ agent: "oracle", taskId: "slugify", trial: 1, passed: true }),
+                makeTrial({ agent: "oracle", taskId: "slugify", trial: 2, passed: true }),
+                makeTrial({ agent: "oracle", taskId: "slugify", trial: 3, passed: false }),
+                makeTrial({ agent: "noop", taskId: "slugify", trial: 1, passed: false }),
+                makeTrial({ agent: "noop", taskId: "slugify", trial: 2, passed: false }),
+                makeTrial({ agent: "noop", taskId: "slugify", trial: 3, passed: false }),
+            ],
+            { trialsPerTask: 3 },
+        );
+        const html = renderReport(multi);
+        const start = html.indexOf('id="passk-title"');
+        expect(start).toBeGreaterThan(-1);
+        const section = html.slice(start, html.indexOf("</section>", start));
+        expect(section).toContain("pass@1");
+        expect(section).toContain("pass@2");
+        expect(section).toContain("pass@3");
+        expect(section).toContain("66.7%");
+        expect(section).toContain("100.0%");
+        expect(section).toContain("0.0%");
+        // Ordenado por pass rate: oracle primero.
+        expect(section.indexOf("oracle")).toBeLessThan(section.indexOf("noop"));
+    });
+
+    it("tolerates legacy run summaries without passAtK", () => {
+        const run = reportRun();
+        for (const agent of run.summary.agents) {
+            delete (agent as Partial<typeof agent>).passAtK;
+        }
+        const html = renderReport(run);
+        expect(html).toContain("EvalForge report");
+        expect(html).not.toContain('id="passk-title"');
+    });
+});
+
+describe("console report", () => {
+    it("renders aligned plain-text tables", () => {
+        const table = renderTable(
+            ["Agent", "Pass rate", "Passed"],
+            [
+                ["oracle", "100.0%", "2/2"],
+                ["a-very-long-agent-name", "0.0%", "0/2"],
+            ],
+            ["left", "right", "right"],
+        );
+        expect(table.split("\n")).toEqual([
+            "Agent                   Pass rate  Passed",
+            "----------------------  ---------  ------",
+            "oracle                     100.0%     2/2",
+            "a-very-long-agent-name       0.0%     0/2",
+        ]);
+    });
+
+    it("picks the most informative failure reason", () => {
+        expect(trialFailureReason(makeTrial({ agent: "a", taskId: "t", passed: true }))).toBeNull();
+        expect(
+            trialFailureReason(
+                makeTrial({
+                    agent: "a",
+                    taskId: "t",
+                    passed: false,
+                    error: "Agent timed out after 5s.",
+                    checks: [check({ passed: false })],
+                }),
+            ),
+        ).toBe("Agent timed out after 5s.");
+        expect(
+            trialFailureReason(
+                makeTrial({
+                    agent: "a",
+                    taskId: "t",
+                    passed: false,
+                    checks: [
+                        check(),
+                        check({ name: "lint", passed: false, timedOut: true, exitCode: null }),
+                    ],
+                }),
+            ),
+        ).toBe('check "lint" failed (timed out)');
+        expect(
+            trialFailureReason(makeTrial({ agent: "a", taskId: "t", passed: false })),
+        ).toBe("trial failed");
+    });
+
+    it("formats per-trial lines with status, diff and failure reason", () => {
+        const lines = stripAnsi(
+            formatTrialLines(
+                makeTrial({
+                    agent: "oracle",
+                    taskId: "slugify",
+                    trial: 2,
+                    passed: true,
+                    durationMs: 1500,
+                    diff: {
+                        filesChanged: 1,
+                        insertions: 12,
+                        deletions: 3,
+                        files: [],
+                    },
+                    sandboxPath: "/tmp/sandbox-1",
+                }),
+            ).join("\n"),
+        );
+        expect(lines).toContain("PASS oracle · slugify t2 · 1.5s · +12 -3");
+        expect(lines).toContain("sandbox: /tmp/sandbox-1");
+
+        const failed = stripAnsi(
+            formatTrialLines(
+                makeTrial({
+                    agent: "noop",
+                    taskId: "slugify",
+                    passed: false,
+                    checks: [check({ name: "tests", passed: false, exitCode: 1 })],
+                }),
+            ).join("\n"),
+        );
+        expect(failed).toContain("FAIL noop · slugify t1");
+        expect(failed).toContain('reason: check "tests" failed');
+    });
+
+    it("builds a sorted console leaderboard that hides unknown cost and tokens", () => {
+        const tidy = makeRun([
+            makeTrial({
+                agent: "zeta",
+                taskId: "a",
+                passed: false,
+                agentOutcome: makeOutcome(),
+            }),
+            makeTrial({
+                agent: "alpha",
+                taskId: "a",
+                passed: true,
+                agentOutcome: makeOutcome({
+                    tokens: { inputTokens: 1500, outputTokens: 500 },
+                    costUsd: 0.0125,
+                }),
+            }),
+        ]);
+        const rows = buildConsoleLeaderboard(tidy);
+        expect(rows.map((row) => row.agent)).toEqual(["alpha", "zeta"]);
+        expect(rows[0]).toMatchObject({
+            passRate: 1,
+            passed: 1,
+            trials: 1,
+            tokens: "1.5k / 500",
+            cost: "$0.01",
+            errors: 0,
+        });
+        expect(rows[1]).toMatchObject({ passRate: 0, passed: 0, tokens: "-", cost: "-" });
+
+        const summary = stripAnsi(formatRunSummary(tidy));
+        expect(summary).toContain("1/2 trials passed (50.0%)");
+        expect(summary).toContain("alpha");
+    });
+});

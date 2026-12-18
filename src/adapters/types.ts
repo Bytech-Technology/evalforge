@@ -1,0 +1,29 @@
+export interface AgentRunContext {
+    prompt: string;
+    taskId: string;
+    taskName: string;
+    workdir: string;
+    goldenPatchPath: string | null;
+    timeoutMs: number;
+    trial: number;
+}
+
+export interface TokenUsage {
+    inputTokens: number;
+    outputTokens: number;
+}
+
+export interface AgentOutcome {
+    status: "completed" | "error" | "timeout";
+    durationMs: number;
+    exitCode?: number | null;
+    tokens?: TokenUsage;
+    costUsd?: number;
+    transcript: string;
+    error?: string;
+}
+
+export interface AgentAdapter {
+    name: string;
+    run(context: AgentRunContext): Promise<AgentOutcome>;
+}

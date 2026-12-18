@@ -1,0 +1,161 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { describe, expect, it } from "vitest";
+import { tempDir } from "./helpers.js";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const CLI = path.join(ROOT, "src", "cli.ts");
+const TSX_LOADER = pathToFileURL(path.join(ROOT, "node_modules", "tsx", "dist", "loader.mjs")).href;
+const PACKAGE_JSON = JSON.parse(await readFile(path.join(ROOT, "package.json"), "utf8")) as {
+    version: string;
+};
+
+interface CliResult {
+    code: number | null;
+    stdout: string;
+    stderr: string;
+}
+
+function runCli(args: string[], cwd: string): Promise<CliResult> {
+    return new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, ["--import", TSX_LOADER, CLI, ...args], {
+            cwd,
+            env: { ...process.env, NO_COLOR: "1" },
+            stdio: ["ignore", "pipe", "pipe"],
+            windowsHide: true,
+        });
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (chunk: Buffer) => {
+            stdout += chunk.toString("utf8");
+        });
+        child.stderr.on("data", (chunk: Buffer) => {
+            stderr += chunk.toString("utf8");
+        });
+        child.on("error", reject);
+        child.on("close", (code) => resolve({ code, stdout, stderr }));
+    });
+}
+
+describe("evalforge CLI", () => {
+    it("prints the version and help", async () => {
+        const cwd = await tempDir();
+        const version = await runCli(["--version"], cwd);
+        expect(version.code).toBe(0);
+        expect(version.stdout.trim()).toBe(PACKAGE_JSON.version);
+
+        const help = await runCli(["--help"], cwd);
+        expect(help.code).toBe(0);
+        for (const command of ["init", "validate", "run", "runs", "report"]) {
+            expect(help.stdout).toContain(command);
+        }
+    });
+
+    it("explains what to do when there is no project in the current directory", async () => {
+        const cwd = await tempDir();
+        const validate = await runCli(["validate"], cwd);
+        expect(validate.code).toBe(1);
+        expect(validate.stderr).toContain("No evalforge.config.yaml found");
+        expect(validate.stderr).toContain("evalforge init");
+
+        const run = await runCli(["run"], cwd);
+        expect(run.code).toBe(1);
+        expect(run.stderr).toContain("No evalforge.config.yaml found");
+    });
+
+    it("supports the full init → validate → run → runs → report workflow", async () => {
+        const cwd = await tempDir();
+        const init = await runCli(["init", "bench"], cwd);
+        expect(init.code).toBe(0);
+        expect(init.stdout).toContain("Created EvalForge sample project");
+        const projectDir = path.join(cwd, "bench");
+        for (const file of [
+            "evalforge.config.yaml",
+            "app/src/text.js",
+            "app/test/text.test.js",
+            "tasks/fix-slugify.yaml",
+            "tasks/fix-slugify.patch",
+        ]) {
+            expect(existsSync(path.join(projectDir, file))).toBe(true);
+        }
+
+        const again = await runCli(["init", "bench"], cwd);
+        expect(again.code).toBe(1);
+        expect(again.stderr).toContain("already exists");
+
+        const validate = await runCli(["validate"], projectDir);
+        expect(validate.code).toBe(0);
+        expect(validate.stdout).toContain("Project is valid.");
+        expect(validate.stdout).toContain("oracle (oracle)");
+        expect(validate.stdout).toContain("noop (noop)");
+
+        const run = await runCli(["run", "--json"], projectDir);
+        expect(run.code).toBe(0);
+        const parsed = JSON.parse(run.stdout) as {
+            id: string;
+            results: Array<{ agent: string; passed: boolean }>;
+            summary: { passedTrials: number; totalTrials: number };
+        };
+        expect(parsed.results).toHaveLength(2);
+        expect(parsed.results.find((trial) => trial.agent === "oracle")?.passed).toBe(true);
+        expect(parsed.results.find((trial) => trial.agent === "noop")?.passed).toBe(false);
+        expect(parsed.summary).toMatchObject({ totalTrials: 2, passedTrials: 1 });
+
+        const runDir = path.join(projectDir, ".evalforge", "runs", parsed.id);
+        const savedJson = JSON.parse(await readFile(path.join(runDir, "run.json"), "utf8")) as {
+            id: string;
+        };
+        expect(savedJson.id).toBe(parsed.id);
+        const savedReport = await readFile(path.join(runDir, "report.html"), "utf8");
+        expect(savedReport).toContain("EvalForge report");
+        expect(savedReport).toContain(parsed.id);
+
+        const runs = await runCli(["runs", "--json"], projectDir);
+        expect(runs.code).toBe(0);
+        const listed = JSON.parse(runs.stdout) as Array<{ id: string; totalTrials: number }>;
+        expect(listed).toHaveLength(1);
+        expect(listed[0]).toMatchObject({ id: parsed.id, totalTrials: 2 });
+
+        const runsTable = await runCli(["runs"], projectDir);
+        expect(runsTable.code).toBe(0);
+        expect(runsTable.stdout).toContain(parsed.id);
+        expect(runsTable.stdout).toContain("50.0%");
+
+        const report = await runCli(["report", "latest", "-o", "out/report.html"], projectDir);
+        expect(report.code).toBe(0);
+        const customReport = await readFile(path.join(projectDir, "out", "report.html"), "utf8");
+        expect(customReport).toContain(parsed.id);
+
+        const humanRun = await runCli(["run", "-a", "noop", "--no-save"], projectDir);
+        expect(humanRun.code).toBe(0);
+        expect(humanRun.stdout).toContain("EvalForge run");
+        expect(humanRun.stdout).toContain("FAIL noop");
+        expect(humanRun.stdout).toContain('reason: check "tests" failed');
+        expect(humanRun.stdout).toContain("0/1 trials passed");
+        expect(humanRun.stdout).toContain("--no-save");
+        expect(JSON.parse(await readFile(path.join(runDir, "run.json"), "utf8"))).toMatchObject({
+            id: parsed.id,
+        });
+
+        const customReportRun = await runCli(
+            ["run", "-a", "noop", "--report", "reports/noop.html"],
+            projectDir,
+        );
+        expect(customReportRun.code).toBe(0);
+        const noopReport = await readFile(path.join(projectDir, "reports", "noop.html"), "utf8");
+        expect(noopReport).toContain("noop");
+        expect(noopReport).toContain("0.0%");
+
+        const badAgent = await runCli(["run", "-a", "ghost"], projectDir);
+        expect(badAgent.code).toBe(1);
+        expect(badAgent.stderr).toContain('Unknown agent "ghost"');
+        expect(badAgent.stderr).toContain("oracle, noop");
+
+        const missingReport = await runCli(["report", "does-not-exist"], projectDir);
+        expect(missingReport.code).toBe(1);
+        expect(missingReport.stderr).toContain('Run "does-not-exist" not found');
+    }, 120_000);
+});
