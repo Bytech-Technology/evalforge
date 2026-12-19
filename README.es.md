@@ -17,7 +17,7 @@
 
 Definí tareas reproducibles contra repositorios reales, ejecutá cualquier agente en sandboxes aislados, calificá el resultado con checks ejecutables y convertí cada trial en evidencia: aprobado/reprobado, checks, diff completo, transcript, tokens, latencia y costo — en tu terminal y en un reporte HTML autocontenido.
 
-EvalForge es agnóstico al agente y corre por completo en tu máquina. Incluye adaptadores para **APIs compatibles con OpenAI** (OpenAI, OpenRouter, Ollama, vLLM, …), **cualquier agente de programación con CLI** (OpenCode, Claude Code, Codex, Aider, tu propio script) y dos agentes de referencia — `oracle` y `noop` — que verifican que tu benchmark sea resoluble y discriminante antes de gastar un solo token.
+EvalForge es agnóstico al agente y corre por completo en tu máquina. Incluye adaptadores para **APIs compatibles con OpenAI** (OpenAI, OpenRouter, Ollama, vLLM, …), **cualquier agente de programación con CLI** (OpenCode, Claude Code, Codex, Aider, tu propio script) y dos agentes de referencia — `oracle` y `noop` — que verifican que tu benchmark sea resoluble y discriminante antes de gastar un solo token. Está publicado en npm como [`evalforge-cli`](https://www.npmjs.com/package/evalforge-cli): empezá con un solo comando, sin instalar nada.
 
 </div>
 
@@ -90,7 +90,7 @@ Principios de diseño:
 
 ## Inicio rápido
 
-Requisitos: **Node.js 22.12 o superior** (22 o 24 LTS) y **git** disponible en el `PATH`.
+EvalForge está publicado en npm como [`evalforge-cli`](https://www.npmjs.com/package/evalforge-cli); `npx` lo ejecuta sin instalación global. Requisitos: **Node.js 22.12 o superior** (22 o 24 LTS) y **git** disponible en el `PATH`.
 
 ```bash
 # 1. Crear un proyecto de ejemplo ejecutable en ./mi-benchmark (un paquete Node.js chico con un bug + una tarea)

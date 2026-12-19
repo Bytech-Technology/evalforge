@@ -17,7 +17,7 @@
 
 Define reproducible tasks against real repositories, run any agent against them in isolated sandboxes, grade the result with executable checks, and turn every trial into evidence: pass/fail, checks, full diff, transcript, tokens, latency and cost — in your terminal and in a self-contained HTML report.
 
-EvalForge is agent-agnostic and runs entirely on your machine. It ships with built-in adapters for **OpenAI-compatible APIs** (OpenAI, OpenRouter, Ollama, vLLM, …), **any CLI coding agent** (OpenCode, Claude Code, Codex, Aider, your own script) and two reference agents — `oracle` and `noop` — that verify your benchmark is solvable and discriminating before you spend a single token.
+EvalForge is agent-agnostic and runs entirely on your machine. It ships with built-in adapters for **OpenAI-compatible APIs** (OpenAI, OpenRouter, Ollama, vLLM, …), **any CLI coding agent** (OpenCode, Claude Code, Codex, Aider, your own script) and two reference agents — `oracle` and `noop` — that verify your benchmark is solvable and discriminating before you spend a single token. It is published on npm as [`evalforge-cli`](https://www.npmjs.com/package/evalforge-cli) — get started with one command, no install required.
 
 </div>
 
@@ -90,11 +90,12 @@ Design principles:
 
 ## Quick start
 
-Requirements: **Node.js 22.12 or newer** (22 or 24 LTS) and **git** available on `PATH`.
+EvalForge is published on npm as [`evalforge-cli`](https://www.npmjs.com/package/evalforge-cli); `npx` runs it without a global install. Requirements: **Node.js 22.12 or newer** (22 or 24 LTS) and **git** available on `PATH`.
 
 ```bash
-# 1. Scaffold a runnable sample project (a tiny buggy Node.js package + one task)
-npx evalforge-cli init
+# 1. Scaffold a runnable sample project in ./my-benchmark (a tiny buggy Node.js package + one task)
+npx evalforge-cli init my-benchmark
+cd my-benchmark
 
 # 2. Inspect the configuration, tasks and repositories
 npx evalforge-cli validate
@@ -105,6 +106,8 @@ npx evalforge-cli run
 # 4. Open the report of the latest saved run
 npx evalforge-cli report --open
 ```
+
+Prefer the current directory? `npx evalforge-cli init` (without a directory argument) scaffolds into `.`.
 
 Or install it globally:
 
