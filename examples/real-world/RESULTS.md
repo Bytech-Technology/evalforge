@@ -26,6 +26,7 @@ Run wall-clock times (2 trials in parallel): 1m 41s for oracle + noop, 2m 33s fo
 - **Both real agents solve all three tasks; deepseek is faster.** Deepseek averages 1m 38s per trial with 1m 12s of agent time, big-pickle 2m 24s with 1m 58s of agent time. The gap is consistent on every task (42–52s per trial) and comes entirely from model time: sandbox creation, setup, protect and checks take roughly the same time for both.
 - **Diffs differ in size but both stay in scope.** On `toolsbox-accent-search`, deepseek changed 6 files (`+47/-14`, including `routes/routes.js`) and big-pickle changed 5 files (`+51/-17`). Note `toolsbox-accent-search`'s check only grades search behavior. On `toolsbox-tool-routes` both made the same `+1/-1` fix in `routes/routes.js`.
 - **No leftover scratch files this time.** In an earlier 0.1.0 run `big-pickle` left a `tmp_bad.json` in the `ml-build-guards` sandbox; in this run both agents left only the target file (`scripts/build.js`) and every trial's diff is limited to source files.
+- **Diffs reveal what checks don't.** `big-pickle`'s rewrite of `scripts/build.js` introduced three U+FFFD replacement characters in accented comments (`ML Obras … Build est…tico`). All 9 assertions still pass because those lines are comments; the report's syntax-highlighted patch shows the damage. `deepseek`'s patches have no encoding damage.
 - **Checks are protected.** Neither agent's final diff contains `tests/` or `data/tools.json`; those paths are restored from the baseline before grading.
 
 ## Per-task breakdown
