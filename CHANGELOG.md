@@ -33,6 +33,7 @@ Measurement, auditability and comparison release.
 ### Documentation
 
 - **README redesign** (English and Spanish): centered hero with tagline and badges, runnable quick start up front, collapsible table of contents, horizontal rule between sections, and refreshed wording for the v0.2 report, comparison and verification features.
+- **Real-world evidence**: `examples/real-world/RESULTS.md` and both READMEs updated with fresh 0.2.0 runs (identical manifest `configHash`, saved run ids, per-agent averages and per-phase timing breakdowns).
 
 ### Changed
 
