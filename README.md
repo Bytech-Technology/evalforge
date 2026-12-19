@@ -1,15 +1,25 @@
+<div align="center">
+
 # EvalForge
+
+**REPRODUCIBLE EVALUATION FOR CODING AGENTS**
 
 **English** · [Español](https://github.com/Bytech-Technology/evalforge/blob/main/README.es.md)
 
-[![CI](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/evalforge-cli.svg)](https://www.npmjs.com/package/evalforge-cli)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE)
-[![Node.js >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+<p>
+  <a href="https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml"><img src="https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/evalforge-cli"><img src="https://img.shields.io/npm/v/evalforge-cli.svg" alt="npm"></a>
+  <a href="https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.12-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.12"></a>
+</p>
 
-**A local benchmark harness for coding agents.** Define reproducible tasks against real repositories, run any agent against them in isolated sandboxes, grade the result with executable checks, and turn every trial into evidence: pass/fail, checks, full diff, transcript, tokens, latency and cost — in your terminal and in a self-contained HTML report.
+**A local benchmark harness for coding agents.**
+
+Define reproducible tasks against real repositories, run any agent against them in isolated sandboxes, grade the result with executable checks, and turn every trial into evidence: pass/fail, checks, full diff, transcript, tokens, latency and cost — in your terminal and in a self-contained HTML report.
 
 EvalForge is agent-agnostic and runs entirely on your machine. It ships with built-in adapters for **OpenAI-compatible APIs** (OpenAI, OpenRouter, Ollama, vLLM, …), **any CLI coding agent** (OpenCode, Claude Code, Codex, Aider, your own script) and two reference agents — `oracle` and `noop` — that verify your benchmark is solvable and discriminating before you spend a single token.
+
+</div>
 
 ```bash
 # 1. Scaffold a runnable sample project in ./my-benchmark (a tiny buggy Node.js package + one task)
@@ -32,6 +42,9 @@ Prefer the current directory? `npx evalforge-cli init` (without a directory argu
 
 ## Table of contents
 
+<details>
+<summary>Explore the documentation</summary>
+
 - [Why EvalForge](#why-evalforge)
 - [Quick start](#quick-start)
 - [Real-world example](#real-world-example)
@@ -49,6 +62,8 @@ Prefer the current directory? `npx evalforge-cli init` (without a directory argu
 - [Limitations and roadmap](#limitations-and-roadmap)
 - [License](#license)
 
+</details>
+
 ---
 
 ## Why EvalForge
@@ -62,7 +77,7 @@ Vendor benchmarks tell you how a model scored on someone else's tasks. They don'
 | Is it reliable or just lucky? | Run `-n 5` trials per task and compare **pass@1 … pass@k** using the unbiased estimator, not a single lucky sample. |
 | Is the benchmark itself any good? | `oracle` applies the task's golden patch (must pass); `noop` does nothing (must fail). If those two don't disagree, the task is broken, not the agent. |
 | What did it cost? | Token usage and estimated USD cost per trial and per agent, aggregated in the summary, console table and report. |
-| Can I see *why* it failed? | Every trial stores per-check output, failure reason, final diff stats and the agent transcript. The HTML report is a single file with no CDN, no JavaScript dependencies and everything escaped. |
+| Can I see *why* it failed? | Every trial stores per-check output, failure reason, final diff stats and the agent transcript. The HTML report is a single file with no CDN, no external assets and everything escaped. |
 
 Design principles:
 
@@ -70,6 +85,8 @@ Design principles:
 - **Reproducible.** Each trial starts from a fresh copy of the repository with a fresh git baseline.
 - **Agent-agnostic.** If it has an HTTP API or a command line, it can be evaluated.
 - **Honest.** A trial only passes when the agent completed, protected paths were restored, and every check exited 0.
+
+---
 
 ## Quick start
 
@@ -127,6 +144,8 @@ Now add a real agent to `evalforge.config.yaml` (see [Agents](#agents)) and run:
 evalforge run -a my-agent -t fix-slugify -n 3
 ```
 
+---
+
 ## Real-world example
 
 [`examples/real-world/`](https://github.com/Bytech-Technology/evalforge/tree/main/examples/real-world) is a three-task suite built from the **committed public state** of two real projects: a static site build ([ML_website](https://github.com/Bytech-Technology/ML_website)) and an Express + EJS app ([toolBox](https://github.com/Bytech-Technology/toolBox)). The tasks cover config validation and unresolved build tokens, accent-insensitive search in a real browser UI (rendered EJS + jsdom), and Express route resolution. Each task has a golden patch, protected checks and behavioral assertions.
@@ -141,6 +160,8 @@ The recorded run on 2026-12-18 (1 trial per task, 300s timeout) against two free
 | `opencode-big-pickle` | 3/3 | 3m 30s | Correct fixes, but ~2x slower and left a scratch file in one diff. |
 
 Both agents solved all three tasks at 300s. In an earlier run with 120s/180s limits, the slower agent timed out on both larger tasks while the faster one passed — the reports record both outcomes. Full per-task numbers, diffs, check output and the exact commands are in [`examples/real-world/RESULTS.md`](https://github.com/Bytech-Technology/evalforge/blob/main/examples/real-world/RESULTS.md).
+
+---
 
 ## How a trial runs
 
@@ -158,6 +179,8 @@ Every `agent × task × trial` combination is an independent trial:
 While a run is in progress, a TTY gets a redrawn live line with the running trials and their current phase; in pipes and CI EvalForge prints one `START` line per trial instead. Use `--quiet` to hide live progress while keeping trial results and the summary.
 
 Trials run in a bounded worker pool (`-j/--concurrency`, default 2), so slow agents don't block the whole run.
+
+---
 
 ## Scoring
 
@@ -180,6 +203,8 @@ pass@k = 1 - C(n - c, k) / C(n, k)
 where `n` is the number of trials for a task and `c` is how many of them passed. For example, 2 passes out of 3 trials gives `pass@1 = 66.7%` and `pass@2 = 100.0%` (with three trials, at least two must be sampled). Values are rounded to four decimals in the JSON summary. With one trial per task, only `pass@1` exists and the pass@k panel is omitted.
 
 Percentages shown as *pass rate* are simply `passed / trials`.
+
+---
 
 ## Configuration
 
@@ -217,6 +242,8 @@ agents:
 **Check timeout:** `check.timeoutSec` → `defaults.timeoutSec` → 300 s.
 
 Paths in the config (`tasksDir`, `runsDir`, `sandbox.exclude`) are resolved relative to the directory containing the config file.
+
+---
 
 ## Tasks
 
@@ -280,6 +307,8 @@ A project can contain many tasks, each pointing at its own `repo` (a fixture cop
 evalforge run -t fix-slugify -t fix-parser
 evalforge run --tag bugfix --tag python -a my-agent -n 3 -j 4
 ```
+
+---
 
 ## Agents
 
@@ -438,6 +467,8 @@ How the loop works:
 
 The transcript lists each step concisely (`[step 1] tool read_file src/text.js -> ok`, `[step 2] assistant: …`, `[final] …`), and the full run JSON is what powers the HTML report.
 
+---
+
 ## CLI reference
 
 ```text
@@ -491,6 +522,8 @@ Loads the config and every task, checks that each `repo` directory and `goldenPa
 
 With `--verify`, it also proves every task is solvable: each repo is copied to a throwaway sandbox, `setup` runs, the `goldenPatch` is applied and every check must exit `0`. The original repositories are never modified. This catches stale golden patches and checks that fail even with the reference fix; it is slower than a plain validate because it runs the full check suite per task.
 
+---
+
 ## Reports and saved runs
 
 By default every run is saved to `<runsDir>/<runId>/`:
@@ -538,6 +571,8 @@ pass@k
   noop                   pass@1 0.0% · pass@2 0.0% · pass@3 0.0%
 ```
 
+---
+
 ## Comparing runs and CI gates
 
 A single run answers "what happened today". Comparing two runs answers "did this change help?".
@@ -570,6 +605,8 @@ Before spending tokens, `evalforge validate --verify` proves the benchmark itsel
 
 See [`docs/comparing-runs.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/comparing-runs.md) for the comparison metrics, the run manifest, full diff storage and a GitHub Actions example.
 
+---
+
 ## Security and isolation model
 
 EvalForge is designed so that running untrusted agents against untrusted tasks doesn't endanger the host repository or leak obvious secrets. It is a **practical sandbox, not a hardened security boundary**.
@@ -581,7 +618,7 @@ What it guarantees:
 - **Secret env files stay out.** `.env` and every `.env.*` file are skipped (`.env.example`, `.env.sample`, `.env.template` and `.env.dist` are kept as templates). This applies to every directory in the repository.
 - **Protected paths are enforced by the harness.** `protect` restoration is anchored to the baseline commit SHA after the agent finishes, before checks and before the diff. A rogue agent that edits tests, creates new files inside them, stages changes or commits them still gets graded on the original tests. Pathspecs are validated at load time; a pathspec that matches nothing in the baseline is tolerated, while an actual restore failure fails the trial.
 - **Built-in API tools cannot escape the workspace.** `resolveInside` rejects absolute paths and `..`, write/delete reject `.git`, `node_modules` and `.evalforge`, and parents are checked after resolving symlinks.
-- **Reports are inert.** No external resources, no report JavaScript, all output escaped; the embedded run JSON is serialized with `<`, U+2028 and U+2029 escaped.
+- **Reports are inert.** No external resources or network calls; all dynamic output is escaped, the small inline enhancement script carries no run data, and the embedded run JSON is serialized with `<`, U+2028 and U+2029 escaped.
 - **Secrets stay in the environment.** API keys are read from env vars per request and never serialized into runs.
 - **Path traversal is rejected** for run ids, `protect` pathspecs and report paths.
 
@@ -592,6 +629,8 @@ What it does **not** guarantee:
 - The `openai` adapter's file tools restrict paths, but the model's **reasoning is not confined** to them — it can't execute code itself, only call those four tools. Providers you call receive your prompts and file contents according to their policies.
 - `protect` only covers the paths you list. Protect every directory or file that influences grading (tests, fixtures, snapshot files, check scripts). Test code under `protect` yourself.
 - Check and setup commands are run through the system shell with full shell syntax by design.
+
+---
 
 ## Programmatic API
 
@@ -617,7 +656,7 @@ const run = await runSuite({
     tags: ["bugfix"],
     trials: 3,
     concurrency: 4,
-    version: "0.1.0",
+    version: "0.2.0",
     onProgress(event) {
         if (event.type === "trial:done") {
             const { agent, taskId, trial, passed, durationMs } = event.trial;
@@ -654,6 +693,8 @@ Main exports:
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI and scaffolding. |
 
 Types: `RunResult`, `RunManifest`, `RunManifestTask`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … See `dist/index.d.ts` for the complete surface.
+
+---
 
 ## Development
 
@@ -700,6 +741,8 @@ See [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) for
 - [`docs/performance.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/performance.md) — measured sandbox/restore/diff costs and how to reproduce them.
 - [`docs/comparing-runs.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/comparing-runs.md) — run comparison, task verification, the run manifest and CI gates.
 
+---
+
 ## Limitations and roadmap
 
 Current scope (v0.2):
@@ -713,6 +756,8 @@ Current scope (v0.2):
 - No web dashboard, no database, no remote execution: runs are JSON files and HTML documents on disk.
 
 Natural next steps: more first-class adapters (Anthropic Messages, OpenAI Responses, MCP tool servers), containerized sandboxing, and baseline snapshots for CI.
+
+---
 
 ## License
 

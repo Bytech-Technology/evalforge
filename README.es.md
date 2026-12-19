@@ -1,15 +1,25 @@
+<div align="center">
+
 # EvalForge
+
+**EVALUACIÓN REPRODUCIBLE PARA AGENTES DE PROGRAMACIÓN**
 
 [English](https://github.com/Bytech-Technology/evalforge/blob/main/README.md) · **Español**
 
-[![CI](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/evalforge-cli.svg)](https://www.npmjs.com/package/evalforge-cli)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE)
-[![Node.js >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+<p>
+  <a href="https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml"><img src="https://github.com/Bytech-Technology/evalforge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/evalforge-cli"><img src="https://img.shields.io/npm/v/evalforge-cli.svg" alt="npm"></a>
+  <a href="https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.12-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.12"></a>
+</p>
 
-**Un arnés de evaluación local para agentes de programación.** Definí tareas reproducibles contra repositorios reales, ejecutá cualquier agente en sandboxes aislados, calificá el resultado con checks ejecutables y convertí cada trial en evidencia: aprobado/reprobado, checks, diff completo, transcript, tokens, latencia y costo — en tu terminal y en un reporte HTML autocontenido.
+**Un arnés de evaluación local para agentes de programación.**
+
+Definí tareas reproducibles contra repositorios reales, ejecutá cualquier agente en sandboxes aislados, calificá el resultado con checks ejecutables y convertí cada trial en evidencia: aprobado/reprobado, checks, diff completo, transcript, tokens, latencia y costo — en tu terminal y en un reporte HTML autocontenido.
 
 EvalForge es agnóstico al agente y corre por completo en tu máquina. Incluye adaptadores para **APIs compatibles con OpenAI** (OpenAI, OpenRouter, Ollama, vLLM, …), **cualquier agente de programación con CLI** (OpenCode, Claude Code, Codex, Aider, tu propio script) y dos agentes de referencia — `oracle` y `noop` — que verifican que tu benchmark sea resoluble y discriminante antes de gastar un solo token.
+
+</div>
 
 ```bash
 # 1. Crear un proyecto de ejemplo ejecutable en ./mi-benchmark (un paquete Node.js chico con un bug + una tarea)
@@ -32,6 +42,9 @@ npx evalforge-cli report --open
 
 ## Índice
 
+<details>
+<summary>Explorar la documentación</summary>
+
 - [Por qué EvalForge](#por-qué-evalforge)
 - [Inicio rápido](#inicio-rápido)
 - [Ejemplo del mundo real](#ejemplo-del-mundo-real)
@@ -49,6 +62,8 @@ npx evalforge-cli report --open
 - [Limitaciones y hoja de ruta](#limitaciones-y-hoja-de-ruta)
 - [Licencia](#licencia)
 
+</details>
+
 ---
 
 ## Por qué EvalForge
@@ -62,7 +77,7 @@ Los benchmarks de proveedores te dicen cómo puntuó un modelo en las tareas de 
 | ¿Es confiable o tuvo suerte? | Corré `-n 5` trials por tarea y compará **pass@1 … pass@k** con el estimador insesgado, no con una única muestra afortunada. |
 | ¿El benchmark en sí sirve? | `oracle` aplica el parche dorado de la tarea (debe pasar); `noop` no hace nada (debe fallar). Si esos dos no discrepan, el problema es la tarea, no el agente. |
 | ¿Cuánto costó? | Uso de tokens y costo estimado en USD por trial y por agente, agregados en el resumen, la tabla de consola y el reporte. |
-| ¿Puedo ver *por qué* falló? | Cada trial guarda la salida de cada check, el motivo de falla, las estadísticas del diff final y el transcript del agente. El reporte HTML es un solo archivo sin CDN, sin dependencias de JavaScript y con todo escapado. |
+| ¿Puedo ver *por qué* falló? | Cada trial guarda la salida de cada check, el motivo de falla, las estadísticas del diff final y el transcript del agente. El reporte HTML es un solo archivo sin CDN, sin recursos externos y con todo escapado. |
 
 Principios de diseño:
 
@@ -70,6 +85,8 @@ Principios de diseño:
 - **Reproducible.** Cada trial arranca desde una copia limpia del repositorio con un baseline git nuevo.
 - **Agnóstico al agente.** Si tiene una API HTTP o una línea de comandos, se puede evaluar.
 - **Honesto.** Un trial aprueba solo si el agente terminó, las rutas protegidas se restauraron y todos los checks salieron con código 0.
+
+---
 
 ## Inicio rápido
 
@@ -130,6 +147,8 @@ Ahora agregá un agente real a `evalforge.config.yaml` (ver [Agentes](#agentes))
 evalforge run -a mi-agente -t fix-slugify -n 3
 ```
 
+---
+
 ## Ejemplo del mundo real
 
 [`examples/real-world/`](https://github.com/Bytech-Technology/evalforge/tree/main/examples/real-world) es una suite de tres tareas construida desde el **estado público commiteado** de dos proyectos reales: un build de sitio estático ([ML_website](https://github.com/Bytech-Technology/ML_website)) y una app Express + EJS ([toolBox](https://github.com/Bytech-Technology/toolBox)). Las tareas cubren validación de configuración y tokens sin resolver en el build, búsqueda insensible a acentos en una UI real (vistas EJS renderizadas + jsdom) y resolución de rutas de Express. Cada tarea tiene parche dorado, checks protegidos y aserciones de comportamiento.
@@ -144,6 +163,8 @@ El run registrado el 2026-12-18 (1 trial por tarea, timeout de 300s) contra dos 
 | `opencode-big-pickle` | 3/3 | 3m 30s | Arreglos correctos, pero ~2x más lento y dejó un archivo temporal en un diff. |
 
 Ambos agentes resolvieron las tres tareas con 300s. En un run anterior con límites de 120s/180s, el agente más lento expiró en las dos tareas más grandes y el más rápido pasó — los reportes registran ambos resultados. Los números por tarea, diffs, salida de checks y los comandos exactos están en [`examples/real-world/RESULTS.md`](https://github.com/Bytech-Technology/evalforge/blob/main/examples/real-world/RESULTS.md).
+
+---
 
 ## Cómo se ejecuta un trial
 
@@ -161,6 +182,8 @@ Cada combinación `agente × tarea × trial` es un trial independiente:
 Mientras un run está en curso, una TTY muestra una línea de progreso que se redibuja con los trials activos y su fase actual; en pipes y CI EvalForge imprime una línea `START` por trial. Usá `--quiet` para ocultar el progreso en vivo y conservar solo los resultados y el resumen.
 
 Los trials corren en un pool de workers acotado (`-j/--concurrency`, 2 por defecto), así los agentes lentos no bloquean el run completo.
+
+---
 
 ## Puntuación
 
@@ -183,6 +206,8 @@ pass@k = 1 - C(n - c, k) / C(n, k)
 donde `n` es la cantidad de trials de una tarea y `c` cuántos aprobaron. Por ejemplo, 2 aprobados de 3 trials dan `pass@1 = 66.7%` y `pass@2 = 100.0%` (con tres trials, al muestrear dos siempre entra al menos uno aprobado). Los valores se redondean a cuatro decimales en el resumen JSON. Con un trial por tarea solo existe `pass@1` y el panel de pass@k se omite.
 
 Los porcentajes que se muestran como *pass rate* son simplemente `aprobados / trials`.
+
+---
 
 ## Configuración
 
@@ -220,6 +245,8 @@ agents:
 **Timeout de los checks:** `check.timeoutSec` → `defaults.timeoutSec` → 300 s.
 
 Las rutas de la configuración (`tasksDir`, `runsDir`, `sandbox.exclude`) se resuelven relativas al directorio que contiene el archivo de configuración.
+
+---
 
 ## Tareas
 
@@ -283,6 +310,8 @@ Un proyecto puede contener muchas tareas, cada una apuntando a su propio `repo` 
 evalforge run -t fix-slugify -t fix-parser
 evalforge run --tag bugfix --tag python -a mi-agente -n 3 -j 4
 ```
+
+---
 
 ## Agentes
 
@@ -441,6 +470,8 @@ Cómo funciona el loop:
 
 El transcript lista cada paso de forma concisa (`[step 1] tool read_file src/text.js -> ok`, `[step 2] assistant: …`, `[final] …`), y el JSON completo del run es lo que alimenta el reporte HTML.
 
+---
+
 ## Referencia de la CLI
 
 ```text
@@ -494,6 +525,8 @@ Carga la configuración y todas las tareas, verifica que exista cada directorio 
 
 Con `--verify` además prueba que cada tarea sea resoluble: copia cada repo a un sandbox descartable, corre `setup`, aplica el `goldenPatch` y exige que todos los checks salgan con `0`. Los repositorios originales nunca se modifican. Esto detecta parches dorados obsoletos y checks que fallan incluso con el arreglo de referencia; es más lento que un validate común porque ejecuta la suite de checks completa por tarea.
 
+---
+
 ## Reportes y runs guardados
 
 Por defecto cada run se guarda en `<runsDir>/<runId>/`:
@@ -541,6 +574,8 @@ pass@k
   noop                   pass@1 0.0% · pass@2 0.0% · pass@3 0.0%
 ```
 
+---
+
 ## Comparar runs y compuertas de CI
 
 Un solo run responde "qué pasó hoy". Comparar dos runs responde "¿este cambio ayudó?".
@@ -573,6 +608,8 @@ Antes de gastar tokens, `evalforge validate --verify` prueba que el benchmark es
 
 Ver [`docs/comparing-runs.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/comparing-runs.md) para las métricas de comparación, el manifiesto del run, el almacenamiento del diff completo y un ejemplo de GitHub Actions.
 
+---
+
 ## Modelo de seguridad y aislamiento
 
 EvalForge está diseñado para que ejecutar agentes no confiables contra tareas no confiables no ponga en peligro el repositorio host ni filtre secretos obvios. Es un **sandbox práctico, no una frontera de seguridad endurecida**.
@@ -584,7 +621,7 @@ Lo que garantiza:
 - **Los archivos de entorno con secretos quedan afuera.** Se omiten `.env` y todos los `.env.*` (`.env.example`, `.env.sample`, `.env.template` y `.env.dist` se conservan como plantillas). Esto aplica a todos los directorios del repositorio.
 - **Las rutas protegidas se aplican del lado del harness.** La restauración de `protect` se ancla al SHA del commit baseline después de que termina el agente, antes de los checks y antes del diff. Un agente malicioso que edita tests, crea archivos nuevos dentro de ellos, los agrega al índice o los commitea igual se califica con los tests originales. Los pathspecs se validan al cargar; un pathspec que no coincide con nada en el baseline se tolera, mientras que una falla real de restauración hace fallar el trial.
 - **Las herramientas de la API incorporada no pueden escapar del workspace.** `resolveInside` rechaza rutas absolutas y `..`; las operaciones de escritura y borrado rechazan `.git`, `node_modules` y `.evalforge`; los directorios padre se verifican después de resolver symlinks.
-- **Los reportes son inertes.** Sin recursos externos, sin JavaScript en el reporte, toda la salida escapada; el JSON del run embebido se serializa escapando `<`, U+2028 y U+2029.
+- **Los reportes son inertes.** Sin recursos externos ni llamadas de red; toda la salida dinámica se escapa, el script inline de mejoras no contiene datos del run y el JSON embebido del run se serializa escapando `<`, U+2028 y U+2029.
 - **Los secretos quedan en el entorno.** Las API keys se leen de variables de entorno por petición y nunca se serializan en los runs.
 - **Se rechaza el path traversal** en ids de run, pathspecs de `protect` y rutas de reportes.
 
@@ -595,6 +632,8 @@ Lo que **no** garantiza:
 - Las herramientas de archivos del adaptador `openai` restringen rutas, pero el **razonamiento del modelo no está confinado** a ellas — no puede ejecutar código por sí mismo, solo llamar a esas cuatro herramientas. Los proveedores que uses reciben tus prompts y contenidos de archivos según sus políticas.
 - `protect` cubre solo las rutas que listás. Protegé todo directorio o archivo que influya en la calificación (tests, fixtures, snapshots, scripts de check). Probá el código bajo `protect` vos mismo.
 - Los comandos de check y setup corren a través del shell del sistema con sintaxis completa de shell, por diseño.
+
+---
 
 ## API programática
 
@@ -620,7 +659,7 @@ const run = await runSuite({
     tags: ["bugfix"],
     trials: 3,
     concurrency: 4,
-    version: "0.1.0",
+    version: "0.2.0",
     onProgress(event) {
         if (event.type === "trial:done") {
             const { agent, taskId, trial, passed, durationMs } = event.trial;
@@ -657,6 +696,8 @@ Exportaciones principales:
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI y scaffolding. |
 
 Tipos: `RunResult`, `RunManifest`, `RunManifestTask`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
+
+---
 
 ## Desarrollo
 
@@ -703,6 +744,8 @@ Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) par
 - [`docs/performance.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/performance.md) — costos medidos de sandbox/restore/diff y cómo reproducirlos.
 - [`docs/comparing-runs.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/comparing-runs.md) — comparación de runs, verificación de tareas, manifiesto del run y compuertas de CI.
 
+---
+
 ## Limitaciones y hoja de ruta
 
 Alcance actual (v0.2):
@@ -716,6 +759,8 @@ Alcance actual (v0.2):
 - Sin dashboard web, sin base de datos, sin ejecución remota: los runs son archivos JSON y documentos HTML en disco.
 
 Próximos pasos naturales: más adaptadores de primera clase (Anthropic Messages, OpenAI Responses, servidores de herramientas MCP), sandboxing con contenedores y snapshots de baseline para CI.
+
+---
 
 ## Licencia
 
