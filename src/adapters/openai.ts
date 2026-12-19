@@ -106,7 +106,7 @@ export function createOpenAiAdapter(name: string, config: OpenAiAgentConfig): Ag
             const url = `${config.baseUrl.replace(/\/+$/, "")}/chat/completions`;
             const headers: Record<string, string> = {
                 "content-type": "application/json",
-                ...(config.headers ?? {}),
+                ...config.headers,
             };
             const apiKey = process.env[config.apiKeyEnv]?.trim();
             if (apiKey) {

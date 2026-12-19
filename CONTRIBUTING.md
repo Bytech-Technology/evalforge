@@ -10,6 +10,7 @@ Requirements: **Node.js 22.12+** (22 or 24 LTS) and **git** on `PATH`.
 git clone https://github.com/Bytech-Technology/evalforge.git
 cd evalforge
 npm install
+npm run lint
 npm run build
 npm run typecheck
 npm test
@@ -19,10 +20,14 @@ Useful commands:
 
 ```bash
 npm run dev -- --help      # run the CLI from TypeScript sources (tsx)
+npm run lint               # oxlint over src/, tests/ and scripts/ (warnings fail)
 npm run build              # compile src/ to dist/
 npm run typecheck          # typecheck src/ and tests/
 npm test                   # Vitest suite
+npm run test:coverage      # Vitest suite with enforced coverage thresholds
 npm run test:watch         # watch mode
+npm run bench              # synthetic sandbox/restore/diff benchmark
+npm pack --dry-run         # inspect what would be published
 ```
 
 The test suite uses local mock servers and temporary directories; it needs no API keys. Some tests create git repositories and run Node scripts, so git must be available.
@@ -31,12 +36,12 @@ The test suite uses local mock servers and temporary directories; it needs no AP
 
 ```text
 src/
-  cli.ts              Commander CLI (init, validate, run, runs, report)
+  cli.ts              Commander CLI (init, validate, run, runs, compare, report)
   scaffold.ts         Templates for `evalforge init`
   config/             Zod schemas and project/task loading
   adapters/           oracle, noop, command, OpenAI-compatible, file tools
-  core/               sandbox, runner pool, checks, stats, storage, types
-  report/             HTML report and console rendering
+  core/               sandbox, runner pool, checks, verify, compare, manifest, stats, storage, types
+  report/             HTML report, comparison/console rendering, live progress
   utils/              process execution, formatting, logging, errors
 tests/                Vitest unit, adapter, sandbox, e2e and CLI tests
 docs/                 guides

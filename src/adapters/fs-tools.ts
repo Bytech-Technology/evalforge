@@ -116,20 +116,52 @@ function assertWritablePath(relative: string): void {
     }
 }
 
-/** Verifica que el directorio padre real (resolviendo symlinks) siga dentro del sandbox. */
+/** Verifica que la ruta real (resolviendo symlinks) quede dentro del root del sandbox. */
+async function assertRealInside(root: string, target: string, message: string): Promise<void> {
+    const realRoot = await realpath(root);
+    const rel = path.relative(realRoot, await realpath(target));
+    if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        throw new Error(message);
+    }
+}
+
+/** Valida el destino si ya existe (por ejemplo un symlink que apunta afuera). */
+async function assertExistingTargetInside(root: string, target: string, message: string): Promise<void> {
+    try {
+        await assertRealInside(root, target, message);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw error;
+        }
+    }
+}
+
+/**
+ * Valida el ancestro existente más cercano antes de crear directorios: si un
+ * componente intermedio es un symlink que sale del sandbox, no se debe crear
+ * nada del otro lado. Luego crea el padre y revalida su ruta real.
+ */
 async function ensureParentInside(root: string, target: string): Promise<void> {
     const parent = path.dirname(target);
-    await mkdir(parent, { recursive: true });
-    const realRoot = await realpath(root);
-    const realParent = await realpath(parent);
-    const rel = path.relative(realRoot, realParent);
-    if (rel.startsWith("..") || path.isAbsolute(rel)) {
-        throw new Error("Writing outside the sandbox is not allowed.");
+    let probe = parent;
+    for (;;) {
+        try {
+            await assertRealInside(root, probe, "Writing outside the sandbox is not allowed.");
+            break;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT" || probe === path.dirname(probe)) {
+                throw error;
+            }
+            probe = path.dirname(probe);
+        }
     }
+    await mkdir(parent, { recursive: true });
+    await assertRealInside(root, parent, "Writing outside the sandbox is not allowed.");
 }
 
 async function listFiles(root: string, relative: string): Promise<string[]> {
     const start = resolveInside(root, relative);
+    await assertRealInside(root, start, `Path escapes the sandbox: ${relative}`);
     const info = await stat(start);
     if (!info.isDirectory()) {
         return [normalizeRelative(path.relative(path.resolve(root), start))];
@@ -163,6 +195,7 @@ async function listFiles(root: string, relative: string): Promise<string[]> {
 
 async function readTextFile(root: string, relative: string): Promise<string> {
     const target = resolveInside(root, relative);
+    await assertRealInside(root, target, `Reading outside the sandbox is not allowed: ${relative}`);
     const info = await stat(target);
     if (info.isDirectory()) {
         throw new Error(`"${relative}" is a directory. Use list_files instead.`);
@@ -237,6 +270,12 @@ export async function executeTool(
                 assertWritablePath(rel);
                 const target = resolveInside(workdir, rel);
                 await ensureParentInside(workdir, target);
+                // Si el destino ya existe y es un symlink, escribiría a través de él.
+                await assertExistingTargetInside(
+                    workdir,
+                    target,
+                    "Writing outside the sandbox is not allowed.",
+                );
                 await writeFile(target, args.content, "utf8");
                 return { content: `Wrote ${args.content.length} chars to ${normalizeRelative(rel)}.` };
             }

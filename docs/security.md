@@ -58,7 +58,8 @@ The `openai` adapter's tools (`list_files`, `read_file`, `write_file`, `delete_f
 - Empty, missing or NUL-containing paths are rejected.
 - Absolute paths are rejected (`resolveInside`).
 - Relative paths that resolve outside the root are rejected (`..` escapes, prefix tricks).
-- For `write_file` and `delete_file`, the parent directory is created and then resolved with `realpath`; if the real parent is outside the workspace (for example through a pre-existing symlink), the operation is refused.
+- Every existing target — including a symlink file — is resolved with `realpath` and must stay inside the workspace, so `read_file` and `list_files` cannot follow a symlink outside and `write_file` cannot write through one. `delete_file` removes the link itself, never its target.
+- For `write_file` and `delete_file`, the nearest existing ancestor is resolved before any directory is created; if an intermediate component is a symlink pointing outside the workspace, the operation is refused without creating directories on the other side.
 - Write and delete reject any path containing a `.git`, `node_modules` or `.evalforge` segment.
 - Read results over 60,000 characters are truncated; `list_files` is capped at 500 entries and hides `.git`, `node_modules`, `.evalforge`, `dist`, `coverage`.
 
@@ -66,7 +67,7 @@ Tool failures are returned to the model as error strings (`Error: Path escapes t
 
 ### 6. Reports are inert documents
 
-`report.html` is self-contained: inline CSS, an inline decorative SVG, no external fonts, images, scripts or `fetch` calls. All dynamic values pass through an HTML escaper for `& < > " '`. The full run is embedded as `<script type="application/json" id="evalforge-run">` with `<` serialized as `\u003c` (so `</script>` cannot terminate the block) and U+2028/U+2029 escaped. No report JavaScript executes; the data island is for tooling.
+`report.html` is self-contained: inline CSS, an inline decorative SVG, a small inline enhancement script (theme toggle, trial filters, expand/collapse) and a JSON data island, with no external fonts, images, scripts or `fetch` calls. All dynamic values pass through an HTML escaper for `& < > " '`, including the search index stored in `data-text` attributes. The full run is embedded as `<script type="application/json" id="evalforge-run">` with `<` serialized as `\u003c` (so `</script>` cannot terminate the block) and U+2028/U+2029 escaped. The enhancement script contains no dynamic data and does not fetch anything; with JavaScript disabled the report is still fully readable. The data island is for tooling.
 
 Diffs, check outputs and agent transcripts are untrusted text rendered in `<pre>` blocks after escaping. When viewing saved runs in the terminal, control characters from agent output could still affect your terminal; avoid running `--keep-sandboxes` or inspecting transcripts from hostile agents in a sensitive terminal.
 

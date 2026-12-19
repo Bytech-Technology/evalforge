@@ -85,7 +85,7 @@ async function runPool<T, R>(
     limit: number,
     worker: (item: T) => Promise<R>,
 ): Promise<R[]> {
-    const results = new Array<R>(items.length);
+    const results: R[] = Array.from({ length: items.length });
     let next = 0;
     const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
         while (true) {

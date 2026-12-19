@@ -663,8 +663,13 @@ npm run dev -- --help      # run the CLI from TypeScript sources (tsx)
 npm run build              # compile src/ to dist/ (tsc)
 npm run typecheck          # tsc --noEmit for src/ and for tests/
 npm test                   # Vitest suite (unit + end-to-end + CLI)
+npm run test:coverage      # same suite with V8 coverage and enforced thresholds
+npm run lint               # oxlint (warnings are errors)
 npm run bench              # synthetic sandbox/diff benchmark (docs/performance.md)
+npm pack --dry-run         # inspect the published tarball contents
 ```
+
+`npm pack` / `npm publish` rebuild `dist/` first (`prepack`), and `npm publish` also runs lint, build and typecheck (`prepublishOnly`). CI runs lint, typecheck, tests, coverage thresholds, the tarball smoke test, CodeQL and weekly Dependabot updates.
 
 Project layout:
 
@@ -681,10 +686,11 @@ scripts/bench.ts      Synthetic sandbox/restore/diff benchmark behind `npm run b
 tests/                Vitest suites: unit, adapters (HTTP mock server), sandbox, progress, verify, compare, e2e, CLI
 docs/                 Guides: writing tasks, adapters, security model, performance, comparing runs
 examples/real-world/  Three-task benchmark built from two public repositories
+.github/workflows/    CI matrix + tarball smoke test, CodeQL, npm publish (provenance)
 tsconfig.test.json    Typechecks the test suite (used by `npm run typecheck`)
 ```
 
-The test suite covers the file tools and path escapes, adapter contracts against a local mock chat-completions server (tool loop, usage/cost, errors, timeouts, `maxSteps`), config/task validation, pass@k, storage safety, report escaping and data-island integrity, the anti-cheat `protect` restore (including batched restore), per-phase timings, diff-before-checks ordering, live progress rendering, `--quiet`, legacy runs without timings, task verification, run comparison, the run manifest, and the full CLI workflow (`init → validate → run → runs → compare → report`).
+The test suite covers the file tools and path escapes (including symlink escapes), adapter contracts against a local mock chat-completions server (tool loop, usage/cost, errors, timeouts, `maxSteps`), config/task validation, pass@k, storage safety, report escaping and data-island integrity, the anti-cheat `protect` restore (including batched restore), per-phase timings, diff-before-checks ordering, live progress rendering, `--quiet`, legacy runs without timings, task verification, run comparison, the run manifest, and the full CLI workflow (`init → validate → run → runs → compare → report`).
 
 See [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) for deeper guides:
 

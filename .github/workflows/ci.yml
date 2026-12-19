@@ -28,9 +28,14 @@ jobs:
           cache: npm
 
       - run: npm ci
+      - run: npm run lint
       - run: npm run build
       - run: npm run typecheck
-      - run: npm test
+      # Coverage thresholds are enforced on one leg; other legs run the plain suite.
+      - if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        run: npm run test:coverage
+      - if: matrix.os != 'ubuntu-latest' || matrix.node != 22
+        run: npm test
       - run: npm pack --dry-run
 
   package:
@@ -61,5 +66,29 @@ jobs:
           npx evalforge --version
           npx evalforge init bench
           cd bench
-          npx evalforge validate
-          npx evalforge run -a oracle -a noop
+          npx evalforge validate --verify
+          npx evalforge run -a oracle -a noop --json > first.json
+          npx evalforge run -a oracle --quiet --json > second.json
+          node -e '
+            const fs = require("fs");
+            const first = JSON.parse(fs.readFileSync("first.json", "utf8"));
+            const second = JSON.parse(fs.readFileSync("second.json", "utf8"));
+            if (first.schemaVersion !== 2 || !first.manifest || !first.manifest.configHash) throw new Error("missing v2 run manifest");
+            if (!second.id) throw new Error("second run was not saved");
+            fs.writeFileSync("first.id", first.id);
+            fs.writeFileSync("second.id", second.id);
+          '
+          npx evalforge runs
+          npx evalforge compare "$(cat first.id)" "$(cat second.id)" --json > compare.json
+          npx evalforge report "$(cat second.id)"
+          test -s ".evalforge/runs/$(cat second.id)/report.html"
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { compareRuns, renderReport, getVersion } from "evalforge-cli";
+            const run = JSON.parse(readFileSync(".evalforge/runs/" + process.argv[1] + "/run.json", "utf8"));
+            const cmp = compareRuns(run, run);
+            if (cmp.regressions.length !== 0 || cmp.deltaPassRate !== 0) throw new Error("self-comparison should be neutral");
+            if (!renderReport(run).startsWith("<!doctype html>")) throw new Error("report render failed");
+            if (!getVersion()) throw new Error("missing version");
+            console.log("programmatic API OK", getVersion());
+          ' "$(cat second.id)"

@@ -117,6 +117,56 @@ describe("executeTool", () => {
         expect(existsSync(path.join(outside, "escaped.txt"))).toBe(false);
     });
 
+    it("does not create directories outside the sandbox through a directory symlink", async (ctx) => {
+        const root = await tempDir();
+        const outside = await tempDir();
+        try {
+            await symlink(outside, path.join(root, "linked"), process.platform === "win32" ? "junction" : "dir");
+        } catch {
+            ctx.skip();
+            return;
+        }
+
+        const write = await executeTool(root, "write_file", {
+            path: "linked/new-dir/escaped.txt",
+            content: "nope",
+        });
+        expect(write.isError).toBe(true);
+        expect(existsSync(path.join(outside, "new-dir"))).toBe(false);
+
+        const list = await executeTool(root, "list_files", { path: "linked" });
+        expect(list.isError).toBe(true);
+        expect(list.content).toMatch(/escapes the sandbox/i);
+    });
+
+    it("does not read or write through a file symlink that points outside", async (ctx) => {
+        const root = await tempDir();
+        const outside = await tempDir();
+        const secret = path.join(outside, "secret.txt");
+        await writeFiles(outside, { "secret.txt": "top-secret" });
+        try {
+            await symlink(secret, path.join(root, "link.txt"), "file");
+        } catch {
+            ctx.skip();
+            return;
+        }
+
+        const read = await executeTool(root, "read_file", { path: "link.txt" });
+        expect(read.isError).toBe(true);
+        expect(read.content).toMatch(/Reading outside the sandbox/i);
+        expect(read.content).not.toContain("top-secret");
+
+        const write = await executeTool(root, "write_file", { path: "link.txt", content: "hacked" });
+        expect(write.isError).toBe(true);
+        expect(write.content).toMatch(/Writing outside the sandbox/i);
+        expect(await readFile(secret, "utf8")).toBe("top-secret");
+
+        // Removing the link itself is safe and does not touch the target.
+        const del = await executeTool(root, "delete_file", { path: "link.txt" });
+        expect(del.isError).toBeUndefined();
+        expect(await readFile(secret, "utf8")).toBe("top-secret");
+    });
+
     it("returns tool errors instead of throwing for unknown tools and bad arguments", async () => {
         const root = await tempDir();
         const unknown = await executeTool(root, "run_shell", {});

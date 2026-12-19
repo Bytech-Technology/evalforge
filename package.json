@@ -1,6 +1,6 @@
 {
   "name": "evalforge-cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "EvalForge — local benchmark harness for coding agents: reproducible tasks, sandboxed runs, pass/fail checks, and shareable HTML reports.",
   "homepage": "https://github.com/Bytech-Technology/evalforge#readme",
   "repository": {
@@ -58,9 +58,12 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "oxlint --deny-warnings src tests scripts",
     "test:watch": "vitest",
     "bench": "tsx scripts/bench.ts",
-    "prepublishOnly": "npm run build"
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run lint && npm run build && npm run typecheck"
   },
   "dependencies": {
     "commander": "^15.1.0",
@@ -72,6 +75,8 @@
   "devDependencies": {
     "@types/cross-spawn": "^6.0.6",
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "oxlint": "^1.98.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

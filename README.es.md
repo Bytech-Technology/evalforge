@@ -666,8 +666,13 @@ npm run dev -- --help      # ejecutar la CLI desde fuentes TypeScript (tsx)
 npm run build              # compilar src/ a dist/ (tsc)
 npm run typecheck          # tsc --noEmit para src/ y para tests/
 npm test                   # suite de Vitest (unitarios + end-to-end + CLI)
+npm run test:coverage      # la misma suite con cobertura V8 y umbrales obligatorios
+npm run lint               # oxlint (los warnings son errores)
 npm run bench              # benchmark sintético de sandbox/restore/diff (docs/performance.md)
+npm pack --dry-run         # inspeccionar el contenido del tarball publicado
 ```
+
+`npm pack` / `npm publish` recompilan `dist/` primero (`prepack`), y `npm publish` además corre lint, build y typecheck (`prepublishOnly`). CI corre lint, typecheck, tests, umbrales de cobertura, el smoke test del tarball, CodeQL y actualizaciones semanales de Dependabot.
 
 Estructura del proyecto:
 
@@ -684,10 +689,11 @@ scripts/bench.ts      Benchmark sintético de sandbox/restore/diff detrás de `n
 tests/                Suites de Vitest: unitarios, adaptadores (servidor HTTP mock), sandbox, progreso, verify, compare, e2e, CLI
 docs/                 Guías: escritura de tareas, adaptadores, modelo de seguridad, performance, comparación de runs
 examples/real-world/  Benchmark de tres tareas sobre dos repositorios públicos
+.github/workflows/    Matriz de CI + smoke test del tarball, CodeQL, publish a npm (provenance)
 tsconfig.test.json    Verifica los tipos de la suite de tests (lo usa `npm run typecheck`)
 ```
 
-La suite de tests cubre las herramientas de archivos y los escapes de rutas, los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`), la validación de configuración y tareas, pass@k, la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` (incluida la restauración por lotes), los tiempos por fase, el orden diff-antes-que-checks, el renderizado de progreso en vivo, `--quiet`, los runs viejos sin timings, la verificación de tareas, la comparación de runs, el manifiesto del run y el flujo completo de la CLI (`init → validate → run → runs → compare → report`).
+La suite de tests cubre las herramientas de archivos y los escapes de rutas (incluidos escapes por symlinks), los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`), la validación de configuración y tareas, pass@k, la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` (incluida la restauración por lotes), los tiempos por fase, el orden diff-antes-que-checks, el renderizado de progreso en vivo, `--quiet`, los runs viejos sin timings, la verificación de tareas, la comparación de runs, el manifiesto del run y el flujo completo de la CLI (`init → validate → run → runs → compare → report`).
 
 Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) para guías más profundas (en inglés):
 
