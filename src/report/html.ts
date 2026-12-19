@@ -434,6 +434,73 @@ function timingsBlock(trial: TrialResult): string {
           </div>`;
 }
 
+function timingOverview(run: RunResult): string {
+    const timed = run.results.filter((trial) => trial.timings !== undefined);
+    if (timed.length === 0) {
+        return "";
+    }
+    const phases: Array<{ label: string; key: keyof NonNullable<TrialResult["timings"]>; cls: string }> = [
+        { label: "sandbox", key: "sandboxMs", cls: "phase-sandbox" },
+        { label: "setup", key: "setupMs", cls: "phase-setup" },
+        { label: "agent", key: "agentMs", cls: "phase-agent" },
+        { label: "protect", key: "protectMs", cls: "phase-protect" },
+        { label: "checks", key: "checksMs", cls: "phase-checks" },
+        { label: "diff", key: "diffMs", cls: "phase-diff" },
+    ];
+    const totals = phases.map((phase) => ({
+        ...phase,
+        ms: timed.reduce((sum, trial) => sum + (trial.timings?.[phase.key] ?? 0), 0),
+    }));
+    const total = totals.reduce((sum, phase) => sum + phase.ms, 0);
+    if (total <= 0) {
+        return "";
+    }
+    const segments = totals
+        .filter((phase) => phase.ms > 0)
+        .map(
+            (phase) =>
+                `<span class="timing-seg ${phase.cls}" style="width:${((phase.ms / total) * 100).toFixed(2)}%" title="${escapeHtml(phase.label)} ${formatDuration(phase.ms)}"></span>`,
+        )
+        .join("");
+    const legend = totals
+        .filter((phase) => phase.ms > 0)
+        .map(
+            (phase) =>
+                `<span><i class="${phase.cls}" aria-hidden="true"></i>${escapeHtml(phase.label)} <strong>${formatDuration(phase.ms)}</strong> <span class="muted">${formatPercent(phase.ms / total)}</span></span>`,
+        )
+        .join("");
+    return `
+  <section class="panel" aria-labelledby="timing-title">
+    <p class="panel-eyebrow">Performance</p>
+    <div class="panel-head">
+      <h2 class="panel-title" id="timing-title">Where the time went</h2>
+      <span class="panel-hint">${timed.length} timed ${timed.length === 1 ? "trial" : "trials"} · phase totals exclude cleanup and process overhead</span>
+    </div>
+    <div class="timing-bar timing-bar-lg" role="img" aria-label="Aggregate time by phase">${segments}</div>
+    <div class="timing-legend">${legend}</div>
+  </section>`;
+}
+
+function trialSearchText(trial: TrialResult): string {
+    const bits: string[] = [
+        trial.agent,
+        trial.taskId,
+        trial.taskName,
+        trial.passed ? "passed" : "failed",
+        trial.error ?? "",
+    ];
+    for (const check of trial.checks) {
+        bits.push(check.name, check.command, check.output.slice(0, 600));
+    }
+    for (const file of trial.diff?.files ?? []) {
+        bits.push(file.path);
+    }
+    if (trial.agentOutcome?.transcript) {
+        bits.push(trial.agentOutcome.transcript.slice(0, 2000));
+    }
+    return bits.join(" ").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 function trialBlock(trial: TrialResult): string {
     const status = trial.passed ? "ok" : "bad";
     const label = trial.passed ? "PASS" : "FAIL";
@@ -481,7 +548,7 @@ function trialBlock(trial: TrialResult): string {
         : `<p class="muted small">No transcript captured.</p>`;
 
     return `
-        <details class="trial ${status}">
+        <details class="trial ${status}" data-trial data-agent="${escapeHtml(trial.agent)}" data-task="${escapeHtml(trial.taskId)}" data-status="${trial.passed ? "passed" : "failed"}" data-text="${escapeHtml(trialSearchText(trial))}">
           <summary>
             <span class="trial-main">${summaryBits.join("")}</span>
             <span class="trial-meta">${escapeHtml(meta.join(" · "))}</span>
@@ -498,6 +565,40 @@ function trialBlock(trial: TrialResult): string {
             ${transcript}
           </div>
         </details>`;
+}
+
+function filterToolbar(run: RunResult, rollups: AgentRollup[]): string {
+    const agents = [...new Set(rollups.map((rollup) => rollup.agent))].sort((a, b) =>
+        a.localeCompare(b),
+    );
+    const tasks = [...run.tasks].sort((a, b) => a.id.localeCompare(b.id));
+    const agentOptions = [
+        `<option value="all">All agents</option>`,
+        ...agents.map((agent) => `<option value="${escapeHtml(agent)}">${escapeHtml(agent)}</option>`),
+    ].join("");
+    const taskOptions = [
+        `<option value="all">All tasks</option>`,
+        ...tasks.map((task) => `<option value="${escapeHtml(task.id)}">${escapeHtml(task.id)}</option>`),
+    ].join("");
+    return `
+    <div class="toolbar" role="search" aria-label="Filter trials">
+      <label class="sr-only" for="trial-search">Search trials</label>
+      <input id="trial-search" class="toolbar-search" type="search" placeholder="Search trials, files, checks, transcripts…" autocomplete="off" spellcheck="false">
+      <label class="sr-only" for="status-filter">Status</label>
+      <select id="status-filter" aria-label="Filter by status">
+        <option value="all">All statuses</option>
+        <option value="passed">Passed</option>
+        <option value="failed">Failed</option>
+      </select>
+      <label class="sr-only" for="agent-filter">Agent</label>
+      <select id="agent-filter" aria-label="Filter by agent">${agentOptions}</select>
+      <label class="sr-only" for="task-filter">Task</label>
+      <select id="task-filter" aria-label="Filter by task">${taskOptions}</select>
+      <button type="button" id="expand-all" class="toolbar-btn">Expand all</button>
+      <button type="button" id="collapse-all" class="toolbar-btn">Collapse all</button>
+      <span class="toolbar-count" id="trial-count" aria-live="polite">${run.results.length} ${run.results.length === 1 ? "trial" : "trials"}</span>
+    </div>
+    <p class="empty" id="trial-empty" hidden>No trials match the current filters.</p>`;
 }
 
 function agentDetails(rollups: AgentRollup[]): string {
@@ -523,7 +624,7 @@ function agentDetails(rollups: AgentRollup[]): string {
                     ? ordered.map((trial) => trialBlock(trial)).join("")
                     : `<p class="muted">This agent produced no trials.</p>`;
             return `
-      <details class="agent-block">
+      <details class="agent-block" data-agent-block data-agent="${escapeHtml(rollup.agent)}">
         <summary>
           <span class="agent-block-title">${escapeHtml(rollup.agent)}</span>
           <span class="agent-block-meta"><span class="pill ${rateClass(rollup.passed, rollup.trials)}">${rollup.passed}/${rollup.trials} passed</span><span>${rollup.results.length} ${rollup.results.length === 1 ? "trial" : "trials"}</span></span>
@@ -540,6 +641,152 @@ function safeJsonForScript(value: unknown): string {
         .replaceAll("\u2028", "\\u2028")
         .replaceAll("\u2029", "\\u2029");
 }
+
+// Small self-contained enhancement layer for the report: theme toggle, trial filters,
+// expand/collapse and the "/" shortcut. The report remains fully readable without it.
+const CLIENT_SCRIPT = `(function () {
+  "use strict";
+  var root = document.documentElement;
+  var STORAGE_KEY = "evalforge-theme";
+  var toggle = document.getElementById("theme-toggle");
+  var label = document.getElementById("theme-label");
+  var icon = document.getElementById("theme-icon");
+  var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  function readTheme() {
+    try { return window.localStorage.getItem(STORAGE_KEY); } catch (error) { return null; }
+  }
+  function saveTheme(value) {
+    try { window.localStorage.setItem(STORAGE_KEY, value); } catch (error) { /* file:// or private mode */ }
+  }
+  function effectiveTheme() {
+    if (root.getAttribute("data-theme")) return root.getAttribute("data-theme");
+    return media && !media.matches ? "light" : "dark";
+  }
+  function paintToggle() {
+    var theme = effectiveTheme();
+    if (label) label.textContent = theme === "light" ? "Light" : "Dark";
+    if (icon) icon.textContent = theme === "light" ? "\\u2600" : "\\u263E";
+    if (toggle) toggle.setAttribute("aria-label", "Switch to " + (theme === "light" ? "dark" : "light") + " theme");
+  }
+  var stored = readTheme();
+  if (stored === "light" || stored === "dark") root.setAttribute("data-theme", stored);
+  paintToggle();
+  if (toggle) {
+    toggle.addEventListener("click", function () {
+      var next = effectiveTheme() === "light" ? "dark" : "light";
+      root.setAttribute("data-theme", next);
+      saveTheme(next);
+      paintToggle();
+    });
+  }
+  if (media && media.addEventListener) media.addEventListener("change", paintToggle);
+
+  var trials = Array.prototype.slice.call(document.querySelectorAll("[data-trial]"));
+  var blocks = Array.prototype.slice.call(document.querySelectorAll("[data-agent-block]"));
+  var search = document.getElementById("trial-search");
+  var status = document.getElementById("status-filter");
+  var agent = document.getElementById("agent-filter");
+  var task = document.getElementById("task-filter");
+  var count = document.getElementById("trial-count");
+  var empty = document.getElementById("trial-empty");
+  var total = trials.length;
+  if (!total) return;
+
+  function applyFilters() {
+    var query = (search && search.value ? search.value : "").trim().toLowerCase();
+    var terms = query.split(/\\s+/).filter(Boolean);
+    var statusValue = status ? status.value : "all";
+    var agentValue = agent ? agent.value : "all";
+    var taskValue = task ? task.value : "all";
+    var filtering = terms.length > 0 || statusValue !== "all" || agentValue !== "all" || taskValue !== "all";
+    var visible = 0;
+    trials.forEach(function (trial) {
+      var text = trial.getAttribute("data-text") || "";
+      var match = (statusValue === "all" || trial.getAttribute("data-status") === statusValue)
+        && (agentValue === "all" || trial.getAttribute("data-agent") === agentValue)
+        && (taskValue === "all" || trial.getAttribute("data-task") === taskValue)
+        && terms.every(function (term) { return text.indexOf(term) !== -1; });
+      trial.hidden = !match;
+      if (match) visible += 1;
+    });
+    blocks.forEach(function (block) {
+      var hasVisible = Array.prototype.slice.call(block.querySelectorAll("[data-trial]")).some(function (trial) {
+        return !trial.hidden;
+      });
+      block.hidden = !hasVisible;
+      if (hasVisible && filtering) block.open = true;
+    });
+    if (count) {
+      count.textContent = filtering
+        ? visible + " of " + total + (total === 1 ? " trial" : " trials")
+        : total + (total === 1 ? " trial" : " trials");
+    }
+    if (empty) {
+      empty.hidden = !(filtering && visible === 0);
+      empty.textContent = "No trials match the current filters.";
+    }
+  }
+  [search, status, agent, task].forEach(function (element) {
+    if (!element) return;
+    element.addEventListener("input", applyFilters);
+    element.addEventListener("change", applyFilters);
+  });
+
+  function setTrials(open) {
+    trials.forEach(function (trial) { if (open ? !trial.hidden : true) trial.open = open; });
+    blocks.forEach(function (block) { if (open ? !block.hidden : true) block.open = open; });
+  }
+  var expand = document.getElementById("expand-all");
+  var collapse = document.getElementById("collapse-all");
+  if (expand) expand.addEventListener("click", function () { setTrials(true); });
+  if (collapse) collapse.addEventListener("click", function () { setTrials(false); });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    var target = event.target;
+    var tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
+    if (tag === "input" || tag === "textarea" || tag === "select" || (target && target.isContentEditable)) return;
+    if (!search) return;
+    event.preventDefault();
+    search.focus();
+    search.select();
+  });
+})();`;
+
+const LIGHT_THEME_VARS = `
+  color-scheme: light;
+  --bg: #f4f2ee;
+  --panel: #ffffff;
+  --panel-strong: #efebe4;
+  --border: rgba(24, 30, 38, 0.12);
+  --border-strong: rgba(24, 30, 38, 0.24);
+  --text: #1b1f24;
+  --muted: #5d6672;
+  --faint: #7a8390;
+  --amber: #b45309;
+  --amber-strong: #d97706;
+  --pass: #0f8a5f;
+  --pass-bg: rgba(16, 185, 129, 0.12);
+  --fail: #c0344a;
+  --fail-bg: rgba(225, 29, 72, 0.1);
+  --mid: #a16207;
+  --mid-bg: rgba(202, 138, 4, 0.14);
+  --glow-amber: rgba(217, 119, 6, 0.13);
+  --glow-blue: rgba(37, 99, 235, 0.06);
+  --inset: rgba(24, 30, 38, 0.045);
+  --hover: rgba(24, 30, 38, 0.045);
+  --track: rgba(24, 30, 38, 0.09);
+  --code-bg: #f6f8fa;
+  --code-text: #24292f;
+  --error-text: #8a1c2b;
+  --diff-meta: #6e7781;
+  --diff-hunk: #0550ae;
+  --diff-add: #0a7a3f;
+  --diff-del: #b91c1c;
+  --diff-ctx: #24292f;
+  --sticky: rgba(244, 242, 238, 0.92);
+  --shadow: rgba(24, 30, 38, 0.14);
+`;
 
 const STYLES = `
 :root {
@@ -560,22 +807,43 @@ const STYLES = `
   --fail-bg: rgba(255, 107, 122, 0.13);
   --mid: #f6c453;
   --mid-bg: rgba(246, 196, 83, 0.13);
+  --glow-amber: rgba(246, 167, 35, 0.16);
+  --glow-blue: rgba(96, 165, 250, 0.08);
+  --inset: rgba(0, 0, 0, 0.14);
+  --hover: rgba(255, 255, 255, 0.025);
+  --track: rgba(255, 255, 255, 0.07);
+  --code-bg: #07090b;
+  --code-text: #c9d1d9;
+  --error-text: #ffd5da;
+  --diff-meta: #8b949e;
+  --diff-hunk: #79c0ff;
+  --diff-add: #7ee787;
+  --diff-del: #ffa198;
+  --diff-ctx: #c9d1d9;
+  --sticky: rgba(11, 13, 16, 0.88);
+  --shadow: rgba(0, 0, 0, 0.35);
   --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+:root[data-theme="light"] {${LIGHT_THEME_VARS}}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {${LIGHT_THEME_VARS}}
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background:
-    radial-gradient(1100px 480px at 12% -8%, rgba(246, 167, 35, 0.16), transparent 62%),
-    radial-gradient(900px 420px at 100% 0%, rgba(96, 165, 250, 0.08), transparent 58%),
+    radial-gradient(1100px 480px at 12% -8%, var(--glow-amber), transparent 62%),
+    radial-gradient(900px 420px at 100% 0%, var(--glow-blue), transparent 58%),
     var(--bg);
   color: var(--text);
   font: 15px/1.55 var(--sans);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .page { max-width: 1180px; margin: 0 auto; padding: 40px 24px 64px; }
 code { font-family: var(--mono); font-size: 0.86em; }
 .hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 28px; }
@@ -584,9 +852,13 @@ code { font-family: var(--mono); font-size: 0.86em; }
 .brand-mark svg { width: 24px; height: 24px; display: block; }
 .brand-name { font-size: 22px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; }
 .brand-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .hero-meta { text-align: right; color: var(--muted); font-size: 13px; }
 .hero-meta .run-id { color: var(--text); font-family: var(--mono); font-size: 13px; background: var(--panel-strong); border: 1px solid var(--border); border-radius: 8px; padding: 3px 9px; display: inline-block; margin-bottom: 6px; }
 .hero-meta .hash { color: var(--faint); margin-top: 2px; }
+.theme-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; transition: color 0.15s ease, border-color 0.15s ease; }
+.theme-toggle:hover { border-color: var(--border-strong); color: var(--text); }
+.theme-icon { font-size: 14px; line-height: 1; }
 
 .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 22px; }
 .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px 13px; min-width: 0; }
@@ -596,12 +868,24 @@ code { font-family: var(--mono); font-size: 0.86em; }
 .stat-value.bad { color: var(--fail); }
 .stat-sub { color: var(--faint); font-size: 12px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; margin-bottom: 18px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; margin-bottom: 18px; box-shadow: 0 14px 40px -32px var(--shadow); }
 .panel-eyebrow { color: var(--amber); font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; margin: 0 0 2px; }
 .panel-title { margin: 0 0 14px; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
 .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
 .panel-head .panel-title { margin: 0; }
 .panel-hint { color: var(--faint); font-size: 12.5px; }
+
+.toolbar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--sticky); backdrop-filter: blur(10px); transition: border-color 0.15s ease; }
+.toolbar:focus-within { border-color: var(--border-strong); }
+[hidden] { display: none !important; }
+.toolbar-search { flex: 1 1 260px; min-width: 180px; }
+.toolbar input[type="search"], .toolbar select, .toolbar-btn { font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
+.toolbar input[type="search"] { padding: 7px 10px; }
+.toolbar input[type="search"]::placeholder { color: var(--faint); }
+.toolbar select { cursor: pointer; }
+.toolbar-btn { cursor: pointer; color: var(--muted); transition: color 0.15s ease, border-color 0.15s ease; }
+.toolbar-btn:hover { color: var(--text); border-color: var(--border-strong); }
+.toolbar-count { color: var(--muted); font-size: 12.5px; margin-left: auto; white-space: nowrap; }
 
 .table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -618,7 +902,7 @@ td.rate-cell { min-width: 190px; }
 .rate { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .rate-value { font-weight: 700; }
 .rate-frac { color: var(--faint); font-size: 12px; }
-.bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.bar { height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; }
 .bar > span { display: block; height: 100%; border-radius: 999px; min-width: 3px; }
 .bar > span.ok { background: linear-gradient(90deg, #2fbf82, var(--pass)); }
 .bar > span.bad { background: var(--fail); }
@@ -631,11 +915,11 @@ td.rate-cell { min-width: 190px; }
 .table-note { color: var(--faint); font-size: 12.5px; margin: 12px 0 0; }
 .task-list { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.agent-block { border: 1px solid var(--border); border-radius: 12px; background: rgba(0, 0, 0, 0.14); margin-bottom: 10px; overflow: hidden; }
+.agent-block { border: 1px solid var(--border); border-radius: 12px; background: var(--inset); margin-bottom: 10px; overflow: hidden; }
 .agent-block:last-child { margin-bottom: 0; }
 .agent-block > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 13px 16px; cursor: pointer; list-style: none; user-select: none; }
 .agent-block > summary::-webkit-details-marker { display: none; }
-.agent-block > summary:hover { background: rgba(255, 255, 255, 0.025); }
+.agent-block > summary:hover { background: var(--hover); }
 .agent-block-title { font-family: var(--mono); font-weight: 700; font-size: 14px; }
 .agent-block-title::before { content: "▸"; color: var(--amber); display: inline-block; width: 16px; transition: transform 0.15s ease; }
 .agent-block[open] > summary .agent-block-title::before { transform: rotate(90deg); }
@@ -645,7 +929,7 @@ td.rate-cell { min-width: 190px; }
 .trial { border: 1px solid var(--border); border-radius: 10px; margin-top: 10px; background: var(--panel); overflow: hidden; }
 .trial > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 10px 14px; cursor: pointer; list-style: none; user-select: none; }
 .trial > summary::-webkit-details-marker { display: none; }
-.trial > summary:hover { background: rgba(255, 255, 255, 0.025); }
+.trial > summary:hover { background: var(--hover); }
 .trial-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .trial-task { font-weight: 620; }
 .trial-id { color: var(--faint); font-family: var(--mono); font-size: 12px; }
@@ -656,29 +940,34 @@ td.rate-cell { min-width: 190px; }
 .trial-body h4:first-child { margin-top: 0; }
 .timings { display: grid; gap: 8px; }
 .timing-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.timing-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; background: rgba(0, 0, 0, 0.14); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.timing-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--inset); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .timing-chip strong { color: var(--text); font-weight: 650; }
 .timing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--phase, var(--faint)); flex: none; }
-.timing-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.06); }
+.timing-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--track); }
+.timing-bar-lg { height: 12px; margin: 10px 0 12px; }
 .timing-seg { display: block; height: 100%; min-width: 2px; background: var(--phase, var(--faint)); }
+.timing-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12.5px; }
+.timing-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.timing-legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--phase, var(--faint)); display: inline-block; flex: none; }
+.timing-legend strong { color: var(--text); font-weight: 650; }
 .phase-sandbox { --phase: #8b93a1; }
 .phase-setup { --phase: var(--amber); }
 .phase-agent { --phase: #60a5fa; }
 .phase-protect { --phase: #a78bfa; }
 .phase-checks { --phase: var(--pass); }
 .phase-diff { --phase: #f472b6; }
-.error-box { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; background: var(--fail-bg); border: 1px solid rgba(255, 107, 122, 0.3); color: #ffd5da; border-radius: 9px; padding: 9px 12px; font-size: 13.5px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.error-box { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; background: var(--fail-bg); border: 1px solid rgba(255, 107, 122, 0.3); color: var(--error-text); border-radius: 9px; padding: 9px 12px; font-size: 13.5px; margin-bottom: 10px; overflow-wrap: anywhere; }
 .error-box strong { color: var(--fail); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.check { border: 1px solid var(--border); border-left: 3px solid var(--fail); border-radius: 9px; padding: 10px 12px; background: rgba(0, 0, 0, 0.16); }
+.check { border: 1px solid var(--border); border-left: 3px solid var(--fail); border-radius: 9px; padding: 10px 12px; background: var(--inset); }
 .check.ok { border-left-color: var(--pass); }
 .check-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.check-head code { color: var(--muted); background: rgba(255, 255, 255, 0.05); padding: 1px 6px; border-radius: 5px; }
+.check-head code { color: var(--muted); background: var(--inset); padding: 1px 6px; border-radius: 5px; }
 .check-meta { color: var(--faint); font-size: 12px; margin-left: auto; white-space: nowrap; }
-.output { margin: 9px 0 0; padding: 10px 12px; background: #07090b; border: 1px solid var(--border); border-radius: 8px; color: #c9d1d9; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 340px; overflow: auto; }
+.output { margin: 9px 0 0; padding: 10px 12px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; color: var(--code-text); font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 340px; overflow: auto; }
 .transcript { max-height: 420px; }
 .diff-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
-.diff-files li { padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: rgba(0, 0, 0, 0.14); font-size: 13px; }
+.diff-files li { padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--inset); font-size: 13px; }
 .diff-files li:not(.diff-file-item) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; }
 .diff-files code { overflow-wrap: anywhere; }
 .diff-stat { white-space: nowrap; }
@@ -688,15 +977,15 @@ td.rate-cell { min-width: 190px; }
 .diff-file[open] summary::before { content: "−"; }
 .diff-file summary code { flex: 1 1 auto; }
 .diff-truncated { color: var(--amber); font-size: 11.5px; }
-.diff-patch { margin: 8px 0 2px; padding: 10px 12px; background: #07090b; border: 1px solid var(--border); border-radius: 8px; font: 12px/1.5 var(--mono); white-space: pre; overflow: auto; max-height: 460px; color: #c9d1d9; }
-.diff-meta { color: #8b949e; }
-.diff-hunk { color: #79c0ff; }
-.diff-add { color: #7ee787; }
-.diff-del { color: #ffa198; }
-.diff-ctx { color: #c9d1d9; }
+.diff-patch { margin: 8px 0 2px; padding: 10px 12px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; font: 12px/1.5 var(--mono); white-space: pre; overflow: auto; max-height: 460px; color: var(--code-text); }
+.diff-meta { color: var(--diff-meta); }
+.diff-hunk { color: var(--diff-hunk); }
+.diff-add { color: var(--diff-add); }
+.diff-del { color: var(--diff-del); }
+.diff-ctx { color: var(--diff-ctx); }
 .diff-note { color: var(--amber); font-style: italic; }
 .manifest-list { display: grid; gap: 6px; }
-.manifest-task { border: 1px solid var(--border); border-radius: 8px; background: rgba(0, 0, 0, 0.14); padding: 7px 10px; }
+.manifest-task { border: 1px solid var(--border); border-radius: 8px; background: var(--inset); padding: 7px 10px; }
 .manifest-task summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; cursor: pointer; }
 .manifest-meta { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .manifest-body { margin-top: 8px; display: grid; gap: 4px; }
@@ -717,13 +1006,21 @@ td.rate-cell { min-width: 190px; }
 @media (max-width: 600px) {
   .page { padding: 26px 14px 44px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-side { align-items: flex-start; }
   .hero-meta { text-align: left; }
   .panel { padding: 16px 14px; }
+  .toolbar { position: static; }
+  .toolbar-count { margin-left: 0; }
   .trial-meta { white-space: normal; }
 }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
 @media print {
+  :root { color-scheme: light; --bg: #fff; --panel: #fff; --panel-strong: #f3f3f3; --border: #ccc; --border-strong: #bbb; --text: #111; --muted: #444; --faint: #666; --inset: #f7f7f7; --hover: transparent; --track: #e5e5e5; --code-bg: #f7f7f7; --code-text: #111; --sticky: #fff; --shadow: transparent; }
   body { background: #fff; color: #111; }
-  .panel, .stat, .trial, .agent-block { border-color: #ccc; background: #fff; }
+  .toolbar, .theme-toggle { display: none; }
+  .panel, .stat, .trial, .agent-block { border-color: #ccc; background: #fff; box-shadow: none; }
   details { break-inside: avoid; }
 }
 `;
@@ -820,14 +1117,21 @@ export function renderReport(run: RunResult): string {
         <div class="brand-sub">Benchmark run ${escapeHtml(run.id)} · started ${escapeHtml(formatUtc(run.startedAt))}</div>
       </div>
     </div>
-    <div class="hero-meta">
-      <div><span class="run-id">${escapeHtml(run.id)}</span></div>
-      <div>Finished ${escapeHtml(formatUtc(run.finishedAt))} · ${escapeHtml(formatDuration(run.durationMs))}</div>
-      <div class="hash">EvalForge v${escapeHtml(run.evalforgeVersion)} · schema v${escapeHtml(run.schemaVersion)}</div>
+    <div class="hero-side">
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch color theme">
+        <span class="theme-icon" id="theme-icon" aria-hidden="true">&#9790;</span><span id="theme-label">Dark</span>
+      </button>
+      <div class="hero-meta">
+        <div><span class="run-id">${escapeHtml(run.id)}</span></div>
+        <div>Finished ${escapeHtml(formatUtc(run.finishedAt))} · ${escapeHtml(formatDuration(run.durationMs))}</div>
+        <div class="hash">EvalForge v${escapeHtml(run.evalforgeVersion)} · schema v${escapeHtml(run.schemaVersion)}</div>
+      </div>
     </div>
   </header>
 
   <section class="stats" aria-label="Run summary">${stats}</section>
+
+  ${timingOverview(run)}
 
   <section class="panel" aria-labelledby="leaderboard-title">
     <p class="panel-eyebrow">Standings</p>
@@ -853,8 +1157,9 @@ export function renderReport(run: RunResult): string {
     <p class="panel-eyebrow">Evidence</p>
     <div class="panel-head">
       <h2 class="panel-title" id="trials-title">Trial details</h2>
-      <span class="panel-hint">Expand an agent to inspect every trial, check output, diff and transcript.</span>
+      <span class="panel-hint">Expand an agent to inspect every trial, check output, diff and transcript. Press / to search.</span>
     </div>
+    ${filterToolbar(run, rollups)}
     ${agentDetails(rollups)}
   </section>
 
@@ -864,6 +1169,7 @@ export function renderReport(run: RunResult): string {
   </footer>
 </main>
 <script type="application/json" id="evalforge-run">${safeJsonForScript(run)}</script>
+<script>${CLIENT_SCRIPT}</script>
 </body>
 </html>
 `;

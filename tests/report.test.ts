@@ -146,9 +146,78 @@ describe("renderReport", () => {
         expect(html).toContain("bad &lt;b&gt;html&lt;/b&gt;");
         expect(html).toContain("&lt;/pre&gt;&lt;script&gt;alert(&#39;t&#39;)&lt;/script&gt;");
 
-        // Solo debe existir el <script> del data island, y su contenido no puede cerrarlo.
-        expect(html.match(/<script/gi)).toHaveLength(1);
-        expect(html.match(/<\/script>/gi)).toHaveLength(1);
+        // Solo deben existir el data island y el script de mejoras del reporte.
+        expect(html.match(/<script/gi)).toHaveLength(2);
+        expect(html.match(/<\/script>/gi)).toHaveLength(2);
+        // El script inline no contiene HTML de usuario ni cierra su propia etiqueta.
+        const inline = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+        expect(inline).not.toContain("</script");
+        expect(inline).not.toContain("alert(");
+    });
+
+    it("renders the filter toolbar, theme toggle, timing overview and search data attributes", () => {
+        const timings = {
+            sandboxMs: 300,
+            setupMs: 50,
+            agentMs: 1000,
+            protectMs: 100,
+            checksMs: 900,
+            diffMs: 150,
+        };
+        const run = makeRun([
+            makeTrial({
+                agent: "oracle",
+                taskId: "slugify",
+                taskName: "Fix slugify",
+                passed: true,
+                timings,
+                diff: {
+                    filesChanged: 1,
+                    insertions: 2,
+                    deletions: 1,
+                    files: [{ path: "src/unique-file.js", insertions: 2, deletions: 1, binary: false }],
+                },
+                agentOutcome: makeOutcome({ transcript: "found needle-token in transcript" }),
+            }),
+            makeTrial({
+                agent: "noop",
+                taskId: "cleanup",
+                taskName: "Cleanup",
+                passed: false,
+                timings,
+            }),
+        ]);
+        const html = renderReport(run);
+
+        // Toolbar and theme toggle.
+        expect(html).toContain('id="theme-toggle"');
+        expect(html).toContain('id="trial-search"');
+        expect(html).toContain('id="status-filter"');
+        expect(html).toContain('id="agent-filter"');
+        expect(html).toContain('id="task-filter"');
+        expect(html).toContain('id="expand-all"');
+        expect(html).toContain('id="collapse-all"');
+        expect(html).toContain('id="trial-empty"');
+        expect(html).toContain('data-theme="light"');
+
+        // Searchable, filterable trial data attributes (escaped for HTML attribute context).
+        expect(html).toContain('data-trial data-agent="oracle" data-task="slugify" data-status="passed"');
+        expect(html).toContain('data-trial data-agent="noop" data-task="cleanup" data-status="failed"');
+        expect(html).toContain("found needle-token in transcript");
+        expect(html).toContain("src/unique-file.js");
+
+        // Aggregate timing panel.
+        expect(html).toContain('id="timing-title"');
+        expect(html).toContain("Where the time went");
+        expect(html).toContain("2 timed trials");
+        expect(html).toContain("timing-seg phase-agent");
+
+        // Legacy runs without timings keep rendering without the overview panel.
+        const legacy = renderReport(reportRun());
+        expect(legacy).not.toContain('id="timing-title"');
+        expect(legacy).not.toContain("Where the time went");
+        // Filters still exist for legacy runs.
+        expect(legacy).toContain('id="trial-search"');
     });
 
     it("embeds the full run as a parseable JSON data island", () => {

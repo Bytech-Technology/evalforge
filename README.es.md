@@ -509,18 +509,19 @@ Los ids de run llevan timestamp UTC y un sufijo aleatorio. Las escrituras son at
 
 Los runs guardados por la v0.2 tienen `schemaVersion: 2` y un `manifest`: la configuración efectiva (valores de headers de autenticación redactados), un `configHash` sobre la configuración más las tareas resueltas y cada definición de tarea (prompt, setup, checks, protect, tags, parche dorado y revisión del repo original). Así un run guardado sigue siendo auditable aunque los archivos de tareas cambien después.
 
-El reporte HTML es un único archivo estático con CSS inline y una isla de datos JSON (`<script type="application/json" id="evalforge-run">`) y **sin peticiones, fuentes ni scripts externos**. Incluye:
+El reporte HTML es un único archivo estático con CSS inline, un script inline de mejoras y una isla de datos JSON (`<script type="application/json" id="evalforge-run">`) y **sin peticiones, fuentes ni scripts externos**. Trae temas oscuro y claro (sigue `prefers-color-scheme`, con un toggle que recuerda tu elección) y sigue siendo legible con JavaScript deshabilitado. Incluye:
 
 - **Resumen:** pass rate y aprobados/trials, agentes, tareas y trials por tarea, duración y concurrencia, costo estimado y tokens de entrada/salida. El encabezado del leaderboard también señala errores de agente o del harness.
+- **Dónde se fue el tiempo:** una barra apilada con los totales por fase (sandbox, setup, agent, protect, checks, diff) de todos los trials con timings, visible cuando el run tiene tiempos por fase.
 - **Leaderboard:** agentes ordenados por pass rate, con badges de aprobación por tarea, columnas separadas de **Agent time** y **Total time**, tokens de entrada/salida y costo estimado.
 - **pass@k:** se muestra cuando los agentes corrieron más de un trial por tarea.
 - **Cobertura de tareas:** cada tarea con sus tags y qué agentes la resolvieron.
 - **Manifiesto del run:** el hash de configuración y, por tarea, su prompt, comandos de setup, checks y rutas protegidas.
-- **Detalle de trials:** secciones colapsables por agente con cada trial: estado, motivo de falla, chips de tiempos por fase y una barra apilada (sandbox, setup, agent, protect, diff, checks), checks (comando, exit code, duración, salida capturada), estadísticas del diff con parches unificados colapsables por archivo y transcript.
+- **Detalle de trials:** una barra de herramientas fija (búsqueda en tareas, rutas, checks y transcripts; filtros por estado, agente o tarea; expandir/colapsar todo; `/` enfoca la búsqueda) sobre secciones colapsables por agente con cada trial: estado, motivo de falla, chips de tiempos por fase y barra apilada, checks (comando, exit code, duración, salida capturada), estadísticas del diff con parches unificados colapsables por archivo y transcript.
 
-Los runs guardados antes de la v0.2 no tienen tiempos por fase, manifiesto ni parches del diff; sus reportes se siguen renderizando, con `—` en la columna Agent time, sin barra de tiempos y sin panel de manifiesto.
+Los runs guardados antes de la v0.2 no tienen tiempos por fase, manifiesto ni parches del diff; sus reportes se siguen renderizando, con `—` en la columna Agent time, sin barra de tiempos, sin resumen de fases y sin panel de manifiesto.
 
-Todo valor dinámico (nombres de agentes, nombres de tareas, diffs, transcripts, errores, salida de checks) se escapa como HTML, y el JSON embebido escapa `<` (más los separadores de línea U+2028/U+2029), así que no puede cerrar su bloque `<script>`. Los reportes se pueden compartir como archivos o publicar como artefactos estáticos.
+Todo valor dinámico (nombres de agentes, nombres de tareas, diffs, transcripts, errores, salida de checks) se escapa como HTML —incluido el índice de búsqueda de trials— y el JSON embebido escapa `<` (más los separadores de línea U+2028/U+2029), así que no puede cerrar su bloque `<script>`. Los reportes se pueden compartir como archivos o publicar como artefactos estáticos.
 
 La salida de consola usa los mismos datos:
 

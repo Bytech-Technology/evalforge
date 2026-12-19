@@ -506,18 +506,19 @@ Run ids are UTC-stamped with a random suffix. Writes are atomic (temp file + ren
 
 Runs saved by v0.2 have `schemaVersion: 2` and a `manifest`: the effective config (auth header values redacted), a `configHash` over config plus resolved tasks, and every task definition (prompt, setup, checks, protect, tags, golden patch and the original repo revision). That makes a saved run auditable even if the task files change later.
 
-The HTML report is a single static file with inline CSS and a JSON data island (`<script type="application/json" id="evalforge-run">`) and **no external requests, fonts or scripts**. It includes:
+The HTML report is a single static file with inline CSS, an inline enhancement script and a JSON data island (`<script type="application/json" id="evalforge-run">`) and **no external requests, fonts or scripts**. It ships dark and light themes (follows `prefers-color-scheme`, with a toggle that remembers your choice), and it stays readable with JavaScript disabled. It includes:
 
 - **Overview:** pass rate and passed/trials, agents, tasks and trials per task, duration and concurrency, estimated cost, and tokens in/out. The leaderboard header also flags agent or harness errors.
+- **Where the time went:** an aggregate stacked bar of phase totals (sandbox, setup, agent, protect, checks, diff) across all timed trials, shown when the run has per-phase timings.
 - **Leaderboard:** agents ranked by pass rate, with per-task pass badges, **Agent time** and **Total time** as separate columns, tokens in/out and estimated cost.
 - **pass@k:** shown when agents ran more than one trial per task.
 - **Task coverage:** each task with tags and which agents solved it.
 - **Run manifest:** the config hash and, per task, its prompt, setup commands, checks and protected paths.
-- **Trial details:** collapsible per-agent sections with every trial: status, failure reason, per-phase timing chips and a stacked timing bar (sandbox, setup, agent, protect, diff, checks), checks (command, exit code, duration, captured output), diff stats with collapsible unified patches per changed file and transcript.
+- **Trial details:** a sticky toolbar (search across tasks, paths, checks and transcripts; filter by status, agent or task; expand/collapse all; press `/` to focus search) over collapsible per-agent sections with every trial: status, failure reason, per-phase timing chips and a stacked timing bar, checks (command, exit code, duration, captured output), diff stats with collapsible unified patches per changed file and transcript.
 
-Runs saved before v0.2 have no per-phase timings, manifest or diff patches; their reports still render, with `—` in the Agent time column, no timing bar and no manifest panel.
+Runs saved before v0.2 have no per-phase timings, manifest or diff patches; their reports still render, with `—` in the Agent time column, no timing bar, no timing overview and no manifest panel.
 
-Every dynamic value (agent names, task names, diffs, transcripts, errors, check output) is HTML-escaped, and the embedded JSON escapes `<` (plus the U+2028/U+2029 line separators), so it cannot close its `<script>` block. Reports can be shared as files or published as static artifacts.
+Every dynamic value (agent names, task names, diffs, transcripts, errors, check output) is HTML-escaped — including the trial search index — and the embedded JSON escapes `<` (plus the U+2028/U+2029 line separators), so it cannot close its `<script>` block. Reports can be shared as files or published as static artifacts.
 
 The console output uses the same data:
 

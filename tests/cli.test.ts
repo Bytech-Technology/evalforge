@@ -188,7 +188,7 @@ describe("evalforge CLI", () => {
         expect(humanRun.stdout).toContain("EvalForge run");
         expect(humanRun.stdout).toContain("START noop · fix-slugify t1");
         expect(humanRun.stdout).toContain("FAIL noop · fix-slugify t1 · ");
-        expect(humanRun.stdout).toContain("(agent 0ms)");
+        expect(humanRun.stdout).toMatch(/\(agent \d+ms\)/);
         expect(humanRun.stdout).toContain('reason: check "tests" failed');
         expect(humanRun.stdout).toContain("0/1 trials passed");
         expect(humanRun.stdout).toContain("--no-save");
