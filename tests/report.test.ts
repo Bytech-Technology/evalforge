@@ -238,6 +238,109 @@ describe("renderReport", () => {
         expect(legacy).toContain('<td class="num">—</td>');
     });
 
+    it("renders per-file unified diffs and truncation notes", () => {
+        const patch = [
+            "diff --git a/src/a.js b/src/a.js",
+            "index 1111111..2222222 100644",
+            "--- a/src/a.js",
+            "+++ b/src/a.js",
+            "@@ -1,2 +1,2 @@",
+            " keep",
+            "-<script>bad()</script>",
+            "+good()",
+            "... [diff truncated: 3 more lines, 42 more bytes]",
+        ].join("\n");
+        const run = makeRun([
+            makeTrial({
+                agent: "oracle",
+                taskId: "slugify",
+                diff: {
+                    filesChanged: 1,
+                    insertions: 1,
+                    deletions: 1,
+                    files: [
+                        {
+                            path: "src/a.js",
+                            insertions: 1,
+                            deletions: 1,
+                            binary: false,
+                            patch,
+                            patchTruncated: true,
+                        },
+                    ],
+                },
+            }),
+        ]);
+        const html = renderReport(run);
+        expect(html).toContain('<details class="diff-file">');
+        expect(html).toContain('<pre class="diff-patch">');
+        expect(html).toContain('<span class="diff-meta">diff --git a/src/a.js b/src/a.js</span>');
+        expect(html).toContain('<span class="diff-hunk">@@ -1,2 +1,2 @@</span>');
+        expect(html).toContain('<span class="diff-add">+good()</span>');
+        expect(html).toContain('<span class="diff-del">-&lt;script&gt;bad()&lt;/script&gt;</span>');
+        expect(html).toContain('<span class="diff-note">... [diff truncated: 3 more lines, 42 more bytes]</span>');
+        expect(html).toContain('<span class="diff-truncated">truncated</span>');
+        expect(html).not.toContain("<script>bad()</script>");
+    });
+
+    it("renders the run manifest with task definitions and redacted config hash", () => {
+        const manifestRun = makeRun(
+            [
+                makeTrial({
+                    agent: "oracle",
+                    taskId: "fix",
+                    passed: true,
+                }),
+            ],
+            {
+                schemaVersion: 2,
+                manifest: {
+                    configHash: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+                    config: {
+                        version: 1,
+                        tasksDir: "tasks",
+                        runsDir: ".runs",
+                        agents: { oracle: { adapter: "oracle" } },
+                    },
+                    tasks: [
+                        {
+                            id: "fix",
+                            name: "Fix <value>",
+                            description: "Change the value.",
+                            source: "tasks/fix.yaml",
+                            repo: "app",
+                            repoRevision: "0123456789abcdef",
+                            goldenPatch: "fix.patch",
+                            prompt: "Change value to <2>.",
+                            setup: ["npm ci"],
+                            checks: [{ name: "tests", command: "npm test", timeoutSec: 30 }],
+                            protect: ["test"],
+                            tags: ["unit"],
+                        },
+                    ],
+                },
+            },
+        );
+        const html = renderReport(manifestRun);
+        expect(html).toContain('id="manifest-title"');
+        expect(html).toContain("Run manifest");
+        expect(html).toContain("abcdef123456");
+        expect(html).toContain("Fix &lt;value&gt;");
+        expect(html).toContain("Change value to &lt;2&gt;.");
+        expect(html).toContain("tasks/fix.yaml");
+        expect(html).toContain("0123456789abcdef");
+        expect(html).toContain("fix.patch");
+        expect(html).toContain("npm ci");
+        expect(html).toContain("npm test");
+        expect(html).toContain("30s");
+        expect(html).toContain("<code>test</code>");
+        expect(html).not.toContain("Fix <value>");
+        expect(html).not.toContain("Change value to <2>.");
+
+        // Runs saved before v0.2 have no manifest and must render without the panel.
+        expect(renderReport(reportRun())).not.toContain('id="manifest-title"');
+    });
+
     it("tolerates legacy run summaries without passAtK", () => {
         const run = reportRun();
         for (const agent of run.summary.agents) {

@@ -39,10 +39,21 @@ export {
     restoreBaselinePaths,
     type DiffFileStat,
     type DiffStats,
+    type DiffStatsOptions,
     type RestoreResult,
     type Sandbox,
     type SandboxOptions,
 } from "./core/sandbox.js";
+export {
+    compareRuns,
+    type AgentCompareRow,
+    type AgentSideMetrics,
+    type CompareMetrics,
+    type RunComparison,
+    type TaskCompareRow,
+} from "./core/compare.js";
+export { buildRunManifest } from "./core/manifest.js";
+export { verifyTasks, type VerifyTaskResult } from "./core/verify.js";
 export {
     getLatestRun,
     isSafeRunId,
@@ -55,6 +66,8 @@ export {
 } from "./core/storage.js";
 export type {
     AgentSummary,
+    RunManifest,
+    RunManifestTask,
     RunResult,
     RunSummary,
     TrialPhase,
@@ -75,6 +88,7 @@ export type {
     TokenUsage,
 } from "./adapters/index.js";
 export { renderReport } from "./report/html.js";
+export { formatComparison } from "./report/compare.js";
 export {
     buildConsoleLeaderboard,
     formatRunSummary,

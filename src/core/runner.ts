@@ -7,6 +7,7 @@ import type { AgentAdapter, AgentOutcome } from "../adapters/types.js";
 import { EvalForgeError } from "../utils/errors.js";
 import { formatProcessOutput, runShell, truncateText } from "../utils/process.js";
 import { runChecks } from "./checks.js";
+import { buildRunManifest } from "./manifest.js";
 import {
     commitBaseline,
     createSandbox,
@@ -251,9 +252,10 @@ async function executeTrial(
         }
 
         // El diff se mide antes de los checks para que los artefactos que generen
-        // (dist, coverage, logs) no se confundan con cambios del agente.
+        // (dist, coverage, logs) no se confundan con cambios del agente. Se captura
+        // también el parche unificado por archivo para el reporte HTML.
         beginPhase("diff");
-        const diff = await getDiffStats(sandbox.dir, sandbox.baselineSha);
+        const diff = await getDiffStats(sandbox.dir, sandbox.baselineSha, { patch: true });
         endPhase();
 
         beginPhase("checks");
@@ -377,6 +379,7 @@ export async function runSuite(options: RunSuiteOptions): Promise<RunResult> {
     const adapters = new Map<string, AgentAdapter>(
         selectedAgents.map((name) => [name, createAdapter(name, project.config.agents[name])]),
     );
+    const manifest = await buildRunManifest(project, tasks);
 
     const jobs: TrialJob[] = [];
     for (const loaded of tasks) {
@@ -440,7 +443,7 @@ export async function runSuite(options: RunSuiteOptions): Promise<RunResult> {
     const durationMs = finished.getTime() - started.getTime();
     const run: RunResult = {
         id: runId,
-        schemaVersion: 1,
+        schemaVersion: 2,
         startedAt: started.toISOString(),
         finishedAt: finished.toISOString(),
         durationMs,
@@ -453,6 +456,7 @@ export async function runSuite(options: RunSuiteOptions): Promise<RunResult> {
             name: loaded.task.name,
             tags: loaded.task.tags,
         })),
+        manifest,
         results,
         summary: summarizeResults(results, durationMs),
     };

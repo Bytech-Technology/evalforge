@@ -118,6 +118,9 @@ describe("runSuite end-to-end", () => {
         expect(oracle.checks[0].output).toContain("pass 2");
         expect(oracle.diff).toMatchObject({ filesChanged: 1, insertions: 2, deletions: 1 });
         expect(oracle.diff?.files[0].path).toBe("src/text.js");
+        expect(oracle.diff?.files[0].patch).toContain("+++ b/src/text.js");
+        expect(oracle.diff?.files[0].patch).toContain("+        .replace(/^-+|-+$/g, \"\");");
+        expect(oracle.diff?.files[0].patchTruncated).toBeUndefined();
 
         expect(noop.passed).toBe(false);
         expect(noop.error).toBeUndefined();
@@ -130,6 +133,20 @@ describe("runSuite end-to-end", () => {
         expect(run.trialsPerTask).toBe(1);
         expect(run.agents).toEqual(["oracle", "noop"]);
         expect(run.evalforgeVersion).toBe("e2e");
+
+        // v2 runs carry the manifest so a saved run is auditable on its own.
+        expect(run.schemaVersion).toBe(2);
+        expect(run.manifest?.configHash).toMatch(/^[0-9a-f]{64}$/);
+        expect(run.manifest?.tasks).toHaveLength(1);
+        expect(run.manifest?.tasks[0]).toMatchObject({
+            id: "fix-slugify",
+            repo: "app",
+            goldenPatch: "fix-slugify.patch",
+            protect: ["test"],
+            tags: ["sample", "bugfix", "javascript"],
+        });
+        expect(run.manifest?.tasks[0].prompt).toContain("slugify()");
+        expect(run.manifest?.tasks[0].checks).toEqual([{ name: "tests", command: "npm test" }]);
 
         // El repo original no se toca y no se ensucia con .git ni archivos temporales.
         expect(await readFile(path.join(root, "app", "src", "text.js"), "utf8")).toBe(textBefore);

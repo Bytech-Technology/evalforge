@@ -289,6 +289,37 @@ function checkBlock(trial: TrialResult): string {
     return `<ul class="checks">${items}</ul>`;
 }
 
+function renderPatchLines(patch: string): string {
+    const lines = patch.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+    return lines
+        .map((line) => {
+            let cls = "diff-ctx";
+            if (
+                line.startsWith("diff --git ") ||
+                line.startsWith("index ") ||
+                line.startsWith("--- ") ||
+                line.startsWith("+++ ") ||
+                line.startsWith("new file") ||
+                line.startsWith("deleted file") ||
+                line.startsWith("old mode") ||
+                line.startsWith("new mode") ||
+                line.startsWith("Binary files ")
+            ) {
+                cls = "diff-meta";
+            } else if (line.startsWith("@@")) {
+                cls = "diff-hunk";
+            } else if (line.startsWith("+")) {
+                cls = "diff-add";
+            } else if (line.startsWith("-")) {
+                cls = "diff-del";
+            } else if (line.startsWith("... [diff truncated")) {
+                cls = "diff-note";
+            }
+            return `<span class="${cls}">${escapeHtml(line)}</span>`;
+        })
+        .join("\n");
+}
+
 function diffBlock(trial: TrialResult): string {
     if (!trial.diff) {
         return `<p class="muted">Diff is not available for this trial.</p>`;
@@ -301,10 +332,71 @@ function diffBlock(trial: TrialResult): string {
             const stats = file.binary
                 ? `<span class="muted">binary</span>`
                 : `<span class="add">+${file.insertions}</span> <span class="del">−${file.deletions}</span>`;
-            return `<li><code>${escapeHtml(file.path)}</code><span class="diff-stat">${stats}</span></li>`;
+            if (!file.patch) {
+                return `<li><code>${escapeHtml(file.path)}</code><span class="diff-stat">${stats}</span></li>`;
+            }
+            const truncated = file.patchTruncated
+                ? ` <span class="diff-truncated">truncated</span>`
+                : "";
+            return `<li class="diff-file-item"><details class="diff-file"><summary><code>${escapeHtml(file.path)}</code><span class="diff-stat">${stats}${truncated}</span></summary><pre class="diff-patch">${renderPatchLines(file.patch)}</pre></details></li>`;
         })
         .join("");
     return `<ul class="diff-files">${rows}</ul>`;
+}
+
+function manifestSection(run: RunResult): string {
+    const manifest = run.manifest;
+    if (!manifest) {
+        return "";
+    }
+    const tasks = manifest.tasks
+        .map((task) => {
+            const details: string[] = [
+                `<p class="muted small"><strong>Source</strong> <code>${escapeHtml(task.source)}</code> · <strong>Repo</strong> <code>${escapeHtml(task.repo)}</code> · <strong>Revision</strong> ${
+                    task.repoRevision
+                        ? `<code>${escapeHtml(task.repoRevision)}</code>`
+                        : `<span class="muted">not a git repository</span>`
+                }${
+                    task.goldenPatch
+                        ? ` · <strong>Golden patch</strong> <code>${escapeHtml(task.goldenPatch)}</code>`
+                        : ""
+                }</p>`,
+                `<h5>Prompt</h5>
+            <pre class="output prompt">${escapeHtml(task.prompt)}</pre>`,
+                `<h5>Checks</h5>
+            <ul class="manifest-checks">${task.checks
+                .map(
+                    (check) =>
+                        `<li><strong>${escapeHtml(check.name)}</strong> <code>${escapeHtml(check.command)}</code>${check.timeoutSec !== undefined ? ` <span class="muted">· ${escapeHtml(check.timeoutSec)}s</span>` : ""}</li>`,
+                )
+                .join("")}</ul>`,
+            ];
+            if (task.setup.length > 0) {
+                details.push(
+                    `<h5>Setup</h5><ul class="manifest-checks">${task.setup
+                        .map((command) => `<li><code>${escapeHtml(command)}</code></li>`)
+                        .join("")}</ul>`,
+                );
+            }
+            if (task.protect.length > 0) {
+                details.push(
+                    `<p class="muted small"><strong>Protected paths</strong> ${task.protect
+                        .map((item) => `<code>${escapeHtml(item)}</code>`)
+                        .join(", ")}</p>`,
+                );
+            }
+            return `<details class="manifest-task"><summary><code>${escapeHtml(task.id)}</code><span class="manifest-meta">${escapeHtml(task.name)} · ${escapeHtml(task.repo)}</span></summary><div class="manifest-body">${details.join("")}</div></details>`;
+        })
+        .join("");
+    return `
+  <section class="panel manifest" aria-labelledby="manifest-title">
+    <p class="panel-eyebrow">Provenance</p>
+    <div class="panel-head">
+      <h2 class="panel-title" id="manifest-title">Run manifest</h2>
+      <span class="panel-hint">Config hash <code>${escapeHtml(manifest.configHash.slice(0, 12))}</code></span>
+    </div>
+    <div class="manifest-list">${tasks || `<p class="muted">No task definitions recorded.</p>`}</div>
+  </section>`;
 }
 
 function timingsBlock(trial: TrialResult): string {
@@ -586,9 +678,31 @@ td.rate-cell { min-width: 190px; }
 .output { margin: 9px 0 0; padding: 10px 12px; background: #07090b; border: 1px solid var(--border); border-radius: 8px; color: #c9d1d9; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 340px; overflow: auto; }
 .transcript { max-height: 420px; }
 .diff-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
-.diff-files li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: rgba(0, 0, 0, 0.14); font-size: 13px; }
+.diff-files li { padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: rgba(0, 0, 0, 0.14); font-size: 13px; }
+.diff-files li:not(.diff-file-item) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; }
 .diff-files code { overflow-wrap: anywhere; }
 .diff-stat { white-space: nowrap; }
+.diff-file summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 14px; cursor: pointer; list-style: none; }
+.diff-file summary::-webkit-details-marker { display: none; }
+.diff-file summary::before { content: "+"; color: var(--muted); font-family: var(--mono); font-size: 12px; margin-right: 2px; }
+.diff-file[open] summary::before { content: "−"; }
+.diff-file summary code { flex: 1 1 auto; }
+.diff-truncated { color: var(--amber); font-size: 11.5px; }
+.diff-patch { margin: 8px 0 2px; padding: 10px 12px; background: #07090b; border: 1px solid var(--border); border-radius: 8px; font: 12px/1.5 var(--mono); white-space: pre; overflow: auto; max-height: 460px; color: #c9d1d9; }
+.diff-meta { color: #8b949e; }
+.diff-hunk { color: #79c0ff; }
+.diff-add { color: #7ee787; }
+.diff-del { color: #ffa198; }
+.diff-ctx { color: #c9d1d9; }
+.diff-note { color: var(--amber); font-style: italic; }
+.manifest-list { display: grid; gap: 6px; }
+.manifest-task { border: 1px solid var(--border); border-radius: 8px; background: rgba(0, 0, 0, 0.14); padding: 7px 10px; }
+.manifest-task summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; cursor: pointer; }
+.manifest-meta { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.manifest-body { margin-top: 8px; display: grid; gap: 4px; }
+.manifest-body h5 { margin: 8px 0 2px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.manifest-body .output { margin: 0; max-height: 240px; }
+.manifest-checks { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 3px; }
 .add { color: var(--pass); }
 .del { color: var(--fail); }
 .muted { color: var(--muted); }
@@ -733,6 +847,7 @@ export function renderReport(run: RunResult): string {
     </div>
     <div class="task-list">${tasksList || `<span class="muted">No tasks.</span>`}</div>
   </section>
+  ${manifestSection(run)}
 
   <section class="panel" aria-labelledby="trials-title">
     <p class="panel-eyebrow">Evidence</p>

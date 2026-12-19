@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Command, InvalidArgumentError } from "commander";
 import pc from "picocolors";
 import { findConfigFile, loadProject } from "./config/load.js";
+import { compareRuns } from "./core/compare.js";
 import { runSuite } from "./core/runner.js";
 import {
     getLatestRun,
@@ -16,6 +17,8 @@ import {
     writeFileAtomic,
 } from "./core/storage.js";
 import type { RunResult } from "./core/types.js";
+import { verifyTasks } from "./core/verify.js";
+import { formatComparison } from "./report/compare.js";
 import { formatRunSummary, formatTrialLines, renderTable } from "./report/console.js";
 import { renderReport } from "./report/html.js";
 import { ProgressRenderer, trialKey } from "./report/progress.js";
@@ -143,7 +146,12 @@ export function buildProgram(): Command {
         .command("validate")
         .description("validate the config, tasks, repos and golden patches")
         .option("-c, --config <path>", "path to evalforge.config.yaml")
-        .action(async (options: { config?: string }) => {
+        .option(
+            "--verify",
+            "also apply each goldenPatch and run its checks in a throwaway sandbox",
+            false,
+        )
+        .action(async (options: { config?: string; verify: boolean }) => {
             const cwd = process.cwd();
             const project = await loadProject(resolveConfigPath(cwd, options.config));
             const agents = Object.entries(project.config.agents);
@@ -203,6 +211,27 @@ export function buildProgram(): Command {
             if (problems.length > 0) {
                 throw new EvalForgeError(`Validation failed:\n  - ${problems.join("\n  - ")}`);
             }
+
+            if (options.verify) {
+                log.info("");
+                log.title("Verifying tasks (goldenPatch + checks in a sandbox):");
+                const verified = await verifyTasks(project);
+                for (const result of verified) {
+                    if (result.ok) {
+                        log.success(`  ${result.taskId} verified in ${formatDuration(result.durationMs)}`);
+                    } else {
+                        problems.push(`Task "${result.taskId}": ${result.error ?? "verification failed"}`);
+                        log.error(`  ${result.taskId}: ${result.error ?? "verification failed"}`);
+                    }
+                }
+                if (problems.length > 0) {
+                    throw new EvalForgeError(
+                        `Verification failed:\n  - ${problems.join("\n  - ")}`,
+                    );
+                }
+                log.success(`All ${verified.length} task${verified.length === 1 ? "" : "s"} verified.`);
+            }
+
             log.success("Project is valid.");
         });
 
@@ -380,6 +409,64 @@ export function buildProgram(): Command {
                 ),
             );
         });
+
+    program
+        .command("compare")
+        .description("compare two saved runs, highlighting task regressions and improvements")
+        .argument("<base>", "base run id")
+        .argument("[candidate]", "candidate run id (default: the latest saved run)")
+        .option("-c, --config <path>", "path to evalforge.config.yaml")
+        .option("--json", "print the comparison as JSON", false)
+        .option(
+            "--fail-on-regression",
+            "exit with code 1 when a task regresses or the overall pass rate drops",
+            false,
+        )
+        .action(
+            async (
+                baseId: string,
+                candidateId: string | undefined,
+                options: { config?: string; json: boolean; failOnRegression: boolean },
+            ) => {
+                const cwd = process.cwd();
+                const project = await loadProject(resolveConfigPath(cwd, options.config));
+                const resolveId = async (id: string | undefined): Promise<string> => {
+                    if (id && id !== "latest") {
+                        return id;
+                    }
+                    const latest = await getLatestRun(project.runsDir);
+                    if (!latest) {
+                        throw new EvalForgeError(
+                            `No saved runs in ${project.runsDir}. Run "evalforge run" first.`,
+                        );
+                    }
+                    return latest.id;
+                };
+                const base = await loadRun(project.runsDir, await resolveId(baseId));
+                const candidate = await loadRun(project.runsDir, await resolveId(candidateId));
+                const comparison = compareRuns(base, candidate);
+
+                if (options.json) {
+                    process.stdout.write(`${JSON.stringify(comparison, null, 2)}\n`);
+                } else {
+                    log.info(formatComparison(comparison));
+                }
+
+                if (
+                    options.failOnRegression &&
+                    (comparison.regressions.length > 0 || comparison.deltaPassRate < 0)
+                ) {
+                    const details =
+                        comparison.regressions.length > 0
+                            ? comparison.regressions
+                                  .map((row) => `${row.agent} · ${row.taskId}`)
+                                  .join(", ")
+                            : `overall pass rate ${formatPercent(comparison.base.passRate)} → ${formatPercent(comparison.candidate.passRate)}`;
+                    log.error(`Regression gate failed: ${details}`);
+                    process.exitCode = 1;
+                }
+            },
+        );
 
     program
         .command("report")

@@ -1,4 +1,5 @@
 import type { AgentOutcome } from "../adapters/types.js";
+import type { EvalForgeConfig } from "../config/schema.js";
 import type { CheckResult } from "./checks.js";
 import type { DiffStats } from "./sandbox.js";
 
@@ -65,9 +66,37 @@ export interface RunSummary {
     agents: AgentSummary[];
 }
 
+/** Task definition captured in a run, so a saved run is auditable without the original files. */
+export interface RunManifestTask {
+    id: string;
+    name: string;
+    description: string;
+    source: string;
+    repo: string;
+    repoRevision: string | null;
+    goldenPatch?: string;
+    prompt: string;
+    setup: string[];
+    checks: Array<{ name: string; command: string; timeoutSec?: number }>;
+    protect: string[];
+    tags: string[];
+    timeoutSec?: number;
+}
+
+/**
+ * Self-contained provenance for a run: the effective config snapshot (sensitive auth header values
+ * redacted), the resolved task definitions and a hash over both plus repo revisions.
+ */
+export interface RunManifest {
+    configHash: string;
+    config: EvalForgeConfig;
+    tasks: RunManifestTask[];
+}
+
 export interface RunResult {
     id: string;
-    schemaVersion: 1;
+    /** v1: pre-0.2 runs; v2: includes per-phase timings, diff patches and the run manifest. */
+    schemaVersion: 1 | 2;
     startedAt: string;
     finishedAt: string;
     durationMs: number;
@@ -76,6 +105,8 @@ export interface RunResult {
     concurrency: number;
     agents: string[];
     tasks: Array<{ id: string; name: string; tags: string[] }>;
+    /** Optional for runs saved before v0.2. */
+    manifest?: RunManifest;
     results: TrialResult[];
     summary: RunSummary;
 }

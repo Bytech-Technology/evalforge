@@ -23,7 +23,24 @@ export interface DiffFileStat {
     insertions: number;
     deletions: number;
     binary: boolean;
+    /** Unified diff for this file (only present when patch capture is enabled). */
+    patch?: string;
+    /** True when `patch` was shortened because it exceeded the per-file limits. */
+    patchTruncated?: boolean;
 }
+
+export interface DiffStatsOptions {
+    /** Include per-file unified diff hunks in `files[].patch`. */
+    patch?: boolean;
+    /** Per-file byte budget for `patch` (default 24 KiB). */
+    maxPatchBytes?: number;
+    /** Per-file line budget for `patch` (default 400 lines). */
+    maxPatchLines?: number;
+}
+
+const DEFAULT_MAX_PATCH_BYTES = 24 * 1024;
+const DEFAULT_MAX_PATCH_LINES = 400;
+const PATCH_MAX_BUFFER = 8 * 1024 * 1024;
 
 export interface DiffStats {
     filesChanged: number;
@@ -248,7 +265,81 @@ export async function restoreBaselinePaths(
     return { ok: true, output: "" };
 }
 
-export async function getDiffStats(dir: string, baselineSha: string | null = null): Promise<DiffStats | null> {
+function pathFromPatchChunk(chunk: string): string | null {
+    const lines = chunk.split(/\r?\n/);
+    for (const line of lines) {
+        if (line.startsWith("+++ b/")) {
+            return line.slice("+++ b/".length);
+        }
+        if (line.startsWith("--- a/")) {
+            return line.slice("--- a/".length);
+        }
+    }
+    for (const line of lines) {
+        const added = /^Binary files \/dev\/null and b\/(.+) differ$/.exec(line);
+        if (added) {
+            return added[1];
+        }
+        const deleted = /^Binary files a\/(.+) and \/dev\/null differ$/.exec(line);
+        if (deleted) {
+            return deleted[1];
+        }
+        const changed = /^Binary files a\/(.+) and b\/(.+) differ$/.exec(line);
+        if (changed) {
+            return changed[2];
+        }
+    }
+    return null;
+}
+
+function truncatePatch(
+    chunk: string,
+    maxBytes: number,
+    maxLines: number,
+): { text: string; truncated: boolean } {
+    const normalized = chunk.replace(/\r\n/g, "\n");
+    const lines = normalized.split("\n");
+    if (lines.length > 0 && lines[lines.length - 1] === "") {
+        lines.pop();
+    }
+    const kept: string[] = [];
+    let usedBytes = 0;
+    let cutAt = -1;
+    for (let index = 0; index < lines.length; index++) {
+        const line = lines[index];
+        const lineBytes = Buffer.byteLength(line, "utf8") + (index > 0 ? 1 : 0);
+        if (kept.length >= maxLines || usedBytes + lineBytes > maxBytes) {
+            cutAt = index;
+            break;
+        }
+        kept.push(line);
+        usedBytes += lineBytes;
+    }
+    if (cutAt === -1) {
+        return {
+            text: normalized.endsWith("\n") ? normalized : `${normalized}\n`,
+            truncated: false,
+        };
+    }
+    const omitted = lines.slice(cutAt);
+    const omittedBytes = omitted.reduce(
+        (sum, line) => sum + Buffer.byteLength(line, "utf8") + 1,
+        0,
+    );
+    const note = `... [diff truncated: ${omitted.length} more line${
+        omitted.length === 1 ? "" : "s"
+    }, ${omittedBytes} more bytes]`;
+    return {
+        text: [...kept, note].join("\n") + "\n",
+        truncated: true,
+    };
+}
+
+export async function getDiffStats(
+    dir: string,
+    baselineSha: string | null = null,
+    options: DiffStatsOptions = {},
+): Promise<DiffStats | null> {
     if (!existsSync(path.join(dir, ".git"))) {
         return null;
     }
@@ -256,15 +347,42 @@ export async function getDiffStats(dir: string, baselineSha: string | null = nul
     if (add.exitCode !== 0) {
         return null;
     }
-    const diff = await runFile("git", ["diff", "--cached", "--numstat", "--no-renames", baselineSha ?? "HEAD"], {
+    const args = ["diff", "--cached"];
+    if (options.patch) {
+        args.push(
+            "--numstat",
+            "--patch",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+        );
+    } else {
+        args.push("--numstat", "--no-renames");
+    }
+    args.push(baselineSha ?? "HEAD");
+    const diff = await runFile("git", args, {
         cwd: dir,
         timeoutMs: 60_000,
+        maxBuffer: options.patch ? PATCH_MAX_BUFFER : undefined,
     });
     if (diff.exitCode !== 0) {
         return null;
     }
+
+    let statText = diff.stdout;
+    let patchText = "";
+    if (options.patch) {
+        const patchStart = diff.stdout.search(/^diff --git /m);
+        if (patchStart >= 0) {
+            statText = diff.stdout.slice(0, patchStart);
+            patchText = diff.stdout.slice(patchStart);
+        }
+    }
+
     const files: DiffFileStat[] = [];
-    for (const line of diff.stdout.split(/\r?\n/)) {
+    for (const line of statText.split(/\r?\n/)) {
         if (!line.trim()) {
             continue;
         }
@@ -281,6 +399,34 @@ export async function getDiffStats(dir: string, baselineSha: string | null = nul
             binary,
         });
     }
+
+    if (options.patch && patchText && files.length > 0) {
+        const maxBytes = options.maxPatchBytes ?? DEFAULT_MAX_PATCH_BYTES;
+        const maxLines = options.maxPatchLines ?? DEFAULT_MAX_PATCH_LINES;
+        const chunks = patchText.split(/(?=^diff --git )/m).filter((chunk) => chunk.length > 0);
+        let nextFallback = 0;
+        for (const chunk of chunks) {
+            const chunkPath = pathFromPatchChunk(chunk);
+            let target = chunkPath
+                ? files.find((file) => file.path === chunkPath && file.patch === undefined)
+                : undefined;
+            if (!target) {
+                while (nextFallback < files.length && files[nextFallback].patch !== undefined) {
+                    nextFallback += 1;
+                }
+                target = files[nextFallback];
+            }
+            if (!target) {
+                continue;
+            }
+            const truncated = truncatePatch(chunk, maxBytes, maxLines);
+            target.patch = truncated.text;
+            if (truncated.truncated) {
+                target.patchTruncated = true;
+            }
+        }
+    }
+
     return {
         filesChanged: files.length,
         insertions: files.reduce((sum, file) => sum + file.insertions, 0),

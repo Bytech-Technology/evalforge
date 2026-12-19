@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Bytech-Technology/evalforge/blob/main/LICENSE)
 [![Node.js >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
-**Un arnés de evaluación local para agentes de programación.** Definí tareas reproducibles contra repositorios reales, ejecutá cualquier agente en sandboxes aislados, calificá el resultado con checks ejecutables y convertí cada trial en evidencia: aprobado/reprobado, checks, diff, transcript, tokens, latencia y costo — en tu terminal y en un reporte HTML autocontenido.
+**Un arnés de evaluación local para agentes de programación.** Definí tareas reproducibles contra repositorios reales, ejecutá cualquier agente en sandboxes aislados, calificá el resultado con checks ejecutables y convertí cada trial en evidencia: aprobado/reprobado, checks, diff completo, transcript, tokens, latencia y costo — en tu terminal y en un reporte HTML autocontenido.
 
 EvalForge es agnóstico al agente y corre por completo en tu máquina. Incluye adaptadores para **APIs compatibles con OpenAI** (OpenAI, OpenRouter, Ollama, vLLM, …), **cualquier agente de programación con CLI** (OpenCode, Claude Code, Codex, Aider, tu propio script) y dos agentes de referencia — `oracle` y `noop` — que verifican que tu benchmark sea resoluble y discriminante antes de gastar un solo token.
 
@@ -42,6 +42,7 @@ npx evalforge-cli report --open
 - [Agentes](#agentes)
 - [Referencia de la CLI](#referencia-de-la-cli)
 - [Reportes y runs guardados](#reportes-y-runs-guardados)
+- [Comparar runs y compuertas de CI](#comparar-runs-y-compuertas-de-ci)
 - [Modelo de seguridad y aislamiento](#modelo-de-seguridad-y-aislamiento)
 - [API programática](#api-programática)
 - [Desarrollo](#desarrollo)
@@ -153,7 +154,7 @@ Cada combinación `agente × tarea × trial` es un trial independiente:
 3. **Setup (opcional).** Cada comando de la lista `setup` de la tarea corre en el sandbox. Si uno falla o expira, el trial falla de inmediato sin invocar al agente. Cuando el setup termina bien, el estado resultante pasa a ser el nuevo baseline, así los archivos generados no ensucian el diff.
 4. **Agente.** El adaptador configurado corre con el prompt de la tarea, dentro del sandbox, acotado por un timeout (al expirar se mata el árbol de procesos). Los adaptadores devuelven un estado (`completed`, `error`, `timeout`) y un transcript.
 5. **Protect.** Cada ruta de `protect` se restaura al baseline: el índice se resetea al baseline para esas rutas, el worktree se hace checkout desde él y se eliminan los archivos no trackeados/ignorados que estén dentro. Esto también vence a un agente que commitea sus cambios: la restauración se ancla al SHA del commit baseline, no a `HEAD`.
-6. **Diff.** El sandbox se stagea (`git add -A`, por lo que las reglas de `.gitignore` siguen aplicando) y se compara contra el commit baseline. El resultado registra archivos modificados, inserciones, eliminaciones y archivos binarios. El diff se mide **antes** de correr los checks, así los artefactos que generan (`dist/`, `coverage/`, logs) nunca se filtran al diff del agente.
+6. **Diff.** El sandbox se stagea (`git add -A`, por lo que las reglas de `.gitignore` siguen aplicando) y se compara contra el commit baseline. El resultado registra archivos modificados, inserciones, eliminaciones, archivos binarios y un parche unificado por archivo (truncado a 24 KiB / 400 líneas por archivo). El diff se mide **antes** de correr los checks, así los artefactos que generan (`dist/`, `coverage/`, logs) nunca se filtran al diff del agente.
 7. **Checks.** Cada comando de check corre secuencialmente desde la raíz del sandbox a través del shell del sistema (`cmd.exe` en Windows, `/bin/sh` en el resto) con su propio timeout. Los checks corren uno tras otro aunque uno anterior falle, para que el reporte muestre el panorama completo. Los checks corren *después* de `protect` y del `diff`.
 8. **Calificar, registrar, limpiar.** El trial aprueba o falla, el sandbox se elimina (salvo que uses `--keep-sandboxes`) y el resultado se reporta mediante los eventos de progreso. Cada trial registra además tiempos por fase (`timings`: `sandboxMs`, `setupMs`, `agentMs`, `protectMs`, `diffMs`, `checksMs`), para que la latencia del agente no se confunda con el overhead del harness.
 
@@ -444,9 +445,10 @@ El transcript lista cada paso de forma concisa (`[step 1] tool read_file src/tex
 
 ```text
 evalforge init [dir]                Crea un proyecto de ejemplo (por defecto: directorio actual)
-evalforge validate                  Valida configuración, tareas, repositorios y parches dorados
+evalforge validate [options]        Valida configuración, tareas, repositorios y parches dorados
 evalforge run [options]             Ejecuta la suite del benchmark
 evalforge runs [options]            Lista los runs guardados, del más nuevo al más viejo
+evalforge compare <base> [candidate]  Compara dos runs guardados (por defecto: el último)
 evalforge report [runId] [options]  Genera el reporte HTML de un run guardado (por defecto: el último)
 ```
 
@@ -478,6 +480,10 @@ El exit code es `0` cuando el run se completa, aunque fallen trials — EvalForg
 
 Lista los runs guardados con hora de inicio (UTC), agentes, cantidad de trials, trials aprobados, duración y costo total. `--json` imprime los metadatos de cada run, del más nuevo al más viejo.
 
+### `evalforge compare <base> [candidate]`
+
+Compara dos runs guardados (el candidato por defecto es el último) e imprime los deltas generales, una tabla por agente y las tareas que regresaron, mejoraron, se agregaron o se quitaron. `--json` imprime la comparación completa; `--fail-on-regression` sale con código `1` cuando alguna tarea regresó o bajó el pass rate general. Ver [Comparar runs y compuertas de CI](#comparar-runs-y-compuertas-de-ci).
+
 ### `evalforge report [runId]`
 
 Regenera `report.html` para un run guardado (por defecto: `latest`). `-o, --output <ruta>` escribe en otro lado; `--open` lo abre en el navegador. Los ids de run se validan, así que `report` no puede usarse para leer rutas fuera de `runsDir`.
@@ -486,6 +492,8 @@ Regenera `report.html` para un run guardado (por defecto: `latest`). `-o, --outp
 
 Carga la configuración y todas las tareas, verifica que exista cada directorio `repo` y cada archivo `goldenPatch`, advierte cuando la `apiKeyEnv` de un agente `openai` no está seteada, lista agentes/tareas faltantes y sale con `1` y una lista de problemas si algo está mal. No ejecuta nada.
 
+Con `--verify` además prueba que cada tarea sea resoluble: copia cada repo a un sandbox descartable, corre `setup`, aplica el `goldenPatch` y exige que todos los checks salgan con `0`. Los repositorios originales nunca se modifican. Esto detecta parches dorados obsoletos y checks que fallan incluso con el arreglo de referencia; es más lento que un validate común porque ejecuta la suite de checks completa por tarea.
+
 ## Reportes y runs guardados
 
 Por defecto cada run se guarda en `<runsDir>/<runId>/`:
@@ -493,11 +501,13 @@ Por defecto cada run se guarda en `<runsDir>/<runId>/`:
 ```text
 .evalforge/runs/
 └── 20261218-012355-c25f/
-    ├── run.json      # run completo: resumen de configuración, cada trial, checks, diff, transcript, tokens, costo
+    ├── run.json      # run completo: manifiesto, cada trial, checks, parches del diff, transcript, tokens, costo
     └── report.html   # reporte HTML autocontenido (regenerable con `evalforge report`)
 ```
 
 Los ids de run llevan timestamp UTC y un sufijo aleatorio. Las escrituras son atómicas (archivo temporal + rename). `run.json` no contiene API keys, pero sí incluye transcripts, diffs y salida de checks tal como la reportaron los agentes y comandos, así que tratá los runs guardados como datos potencialmente sensibles.
+
+Los runs guardados por la v0.2 tienen `schemaVersion: 2` y un `manifest`: la configuración efectiva (valores de headers de autenticación redactados), un `configHash` sobre la configuración más las tareas resueltas y cada definición de tarea (prompt, setup, checks, protect, tags, parche dorado y revisión del repo original). Así un run guardado sigue siendo auditable aunque los archivos de tareas cambien después.
 
 El reporte HTML es un único archivo estático con CSS inline y una isla de datos JSON (`<script type="application/json" id="evalforge-run">`) y **sin peticiones, fuentes ni scripts externos**. Incluye:
 
@@ -505,9 +515,10 @@ El reporte HTML es un único archivo estático con CSS inline y una isla de dato
 - **Leaderboard:** agentes ordenados por pass rate, con badges de aprobación por tarea, columnas separadas de **Agent time** y **Total time**, tokens de entrada/salida y costo estimado.
 - **pass@k:** se muestra cuando los agentes corrieron más de un trial por tarea.
 - **Cobertura de tareas:** cada tarea con sus tags y qué agentes la resolvieron.
-- **Detalle de trials:** secciones colapsables por agente con cada trial: estado, motivo de falla, chips de tiempos por fase y una barra apilada (sandbox, setup, agent, protect, diff, checks), checks (comando, exit code, duración, salida capturada), estadísticas del diff con archivos modificados y transcript.
+- **Manifiesto del run:** el hash de configuración y, por tarea, su prompt, comandos de setup, checks y rutas protegidas.
+- **Detalle de trials:** secciones colapsables por agente con cada trial: estado, motivo de falla, chips de tiempos por fase y una barra apilada (sandbox, setup, agent, protect, diff, checks), checks (comando, exit code, duración, salida capturada), estadísticas del diff con parches unificados colapsables por archivo y transcript.
 
-Los runs guardados antes de la v0.2 no tienen tiempos por fase; sus reportes se siguen renderizando, con `—` en la columna Agent time y sin barra de tiempos.
+Los runs guardados antes de la v0.2 no tienen tiempos por fase, manifiesto ni parches del diff; sus reportes se siguen renderizando, con `—` en la columna Agent time, sin barra de tiempos y sin panel de manifiesto.
 
 Todo valor dinámico (nombres de agentes, nombres de tareas, diffs, transcripts, errores, salida de checks) se escapa como HTML, y el JSON embebido escapa `<` (más los separadores de línea U+2028/U+2029), así que no puede cerrar su bloque `<script>`. Los reportes se pueden compartir como archivos o publicar como artefactos estáticos.
 
@@ -528,6 +539,38 @@ pass@k
   oracle                 pass@1 100.0% · pass@2 100.0% · pass@3 100.0%
   noop                   pass@1 0.0% · pass@2 0.0% · pass@3 0.0%
 ```
+
+## Comparar runs y compuertas de CI
+
+Un solo run responde "qué pasó hoy". Comparar dos runs responde "¿este cambio ayudó?".
+
+```bash
+# Corré la suite con el modelo/prompt/config nuevos y compará contra un run conocido como bueno
+evalforge run -a mi-agente -n 3
+evalforge compare 20261218-031634-bedb latest
+```
+
+```text
+Compare 20261218-031634-bedb → 20261218-041522-7ac1
+Overall  66.7% (2/3) → 75.0% (3/4)  +8.3 pts  ·  duration 5.0s → 4.0s (-1.0s)  ·  cost $0.03 → $0.03 (-$0.0040)
+
+Agent       Base pass  Candidate pass     Δ pass  Avg agent time  Δ agent time    Δ cost
+-------  ------------  --------------  ---------  --------------  ------------  --------
+agent-a   50.0% (1/2)    100.0% (2/2)  +50.0 pts     1.5s → 1.0s        -500ms  -$0.0050
+agent-b  100.0% (1/1)     50.0% (1/2)  -50.0 pts   500ms → 500ms           0ms  +$0.0010
+
+Regressions
+  agent-b · task-1: 100.0% (1/1) → 0.0% (0/1)
+Improvements
+  agent-a · task-2: 0.0% (0/1) → 100.0% (1/1)
+Added: agent-b · task-3
+```
+
+`--json` imprime la comparación completa para dashboards, y `--fail-on-regression` sale con código `1` cuando alguna tarea regresó o bajó el pass rate general, así que sirve como compuerta de CI.
+
+Antes de gastar tokens, `evalforge validate --verify` prueba que el benchmark esté sano: copia cada repo a un sandbox, corre `setup`, aplica el parche dorado y exige que pasen todos los checks. Un parche obsoleto o un check que falla con el arreglo de referencia se reporta antes de que corra ningún agente.
+
+Ver [`docs/comparing-runs.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/comparing-runs.md) para las métricas de comparación, el manifiesto del run, el almacenamiento del diff completo y un ejemplo de GitHub Actions.
 
 ## Modelo de seguridad y aislamiento
 
@@ -602,6 +645,9 @@ Exportaciones principales:
 | `runSuite` | Ejecutar un run del benchmark y devolver un `RunResult`; soporta filtros, callbacks de progreso y hooks por trial. |
 | `summarizeResults`, `passAtK`, `computePassAtK` | Métricas y el estimador insesgado de pass@k. |
 | `createSandbox`, `restoreBaselinePaths`, `getDiffStats`, `commitBaseline` | Primitivas del ciclo de vida del sandbox. |
+| `verifyTasks` | Verificar cada tarea en un sandbox: setup, parche dorado y checks. |
+| `compareRuns`, `formatComparison` | Comparar dos `RunResult` y renderizar la comparación. |
+| `buildRunManifest` | Construir el manifiesto redactado y hasheable del run. |
 | `saveRun`, `loadRun`, `listRuns`, `getLatestRun`, `runDir`, `writeFileAtomic`, `isSafeRunId` | Almacenamiento de runs. |
 | `renderReport` | Construir el reporte HTML autocontenido. |
 | `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable` | Renderizado de consola. |
@@ -609,7 +655,7 @@ Exportaciones principales:
 | `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, … | Esquemas Zod para configuración y tareas. |
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI y scaffolding. |
 
-Tipos: `RunResult`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
+Tipos: `RunResult`, `RunManifest`, `RunManifestTask`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
 
 ## Desarrollo
 
@@ -626,21 +672,21 @@ Estructura del proyecto:
 
 ```text
 src/
-  cli.ts              CLI de Commander (init, validate, run, runs, report)
+  cli.ts              CLI de Commander (init, validate, run, runs, compare, report)
   scaffold.ts         Plantillas para `evalforge init`
   config/             Esquemas Zod (schema.ts) y carga de proyecto/tareas (load.ts)
   adapters/           Contrato de adaptador, oracle/noop, command, compatible con OpenAI, herramientas de archivos
-  core/               Sandbox + baseline git, pool del runner, checks, stats/pass@k, storage, tipos
-  report/             Reporte HTML autocontenido, renderer de progreso en vivo y renderizado de consola/tablas
+  core/               Sandbox + baseline git, pool del runner, checks, verify, compare, manifest, stats, storage, tipos
+  report/             Reporte HTML autocontenido, comparación y consola, progreso en vivo
   utils/              Ejecución de procesos, formato, logging, errores
 scripts/bench.ts      Benchmark sintético de sandbox/restore/diff detrás de `npm run bench`
-tests/                Suites de Vitest: unitarios, adaptadores (servidor HTTP mock), sandbox, progreso, e2e, CLI
-docs/                 Guías: escritura de tareas, adaptadores, modelo de seguridad, performance
+tests/                Suites de Vitest: unitarios, adaptadores (servidor HTTP mock), sandbox, progreso, verify, compare, e2e, CLI
+docs/                 Guías: escritura de tareas, adaptadores, modelo de seguridad, performance, comparación de runs
 examples/real-world/  Benchmark de tres tareas sobre dos repositorios públicos
 tsconfig.test.json    Verifica los tipos de la suite de tests (lo usa `npm run typecheck`)
 ```
 
-La suite de tests cubre las herramientas de archivos y los escapes de rutas, los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`), la validación de configuración y tareas, pass@k, la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` (incluida la restauración por lotes), los tiempos por fase, el orden diff-antes-que-checks, el renderizado de progreso en vivo, `--quiet`, los runs viejos sin timings y el flujo completo de la CLI (`init → validate → run → runs → report`).
+La suite de tests cubre las herramientas de archivos y los escapes de rutas, los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`), la validación de configuración y tareas, pass@k, la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` (incluida la restauración por lotes), los tiempos por fase, el orden diff-antes-que-checks, el renderizado de progreso en vivo, `--quiet`, los runs viejos sin timings, la verificación de tareas, la comparación de runs, el manifiesto del run y el flujo completo de la CLI (`init → validate → run → runs → compare → report`).
 
 Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) para guías más profundas (en inglés):
 
@@ -648,18 +694,21 @@ Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) par
 - [`docs/adapters.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/adapters.md) — conectar agentes CLI y proveedores compatibles con OpenAI.
 - [`docs/security.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/security.md) — detalles de aislamiento, modelo de amenazas y límites.
 - [`docs/performance.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/performance.md) — costos medidos de sandbox/restore/diff y cómo reproducirlos.
+- [`docs/comparing-runs.md`](https://github.com/Bytech-Technology/evalforge/blob/main/docs/comparing-runs.md) — comparación de runs, verificación de tareas, manifiesto del run y compuertas de CI.
 
 ## Limitaciones y hoja de ruta
 
-Alcance actual (v0.1):
+Alcance actual (v0.2):
 
 - Adaptadores: `oracle`, `noop`, `command`, `openai`. Los adaptadores personalizados son posibles a través de la API programática (`AgentAdapter`), pero todavía no se cargan automáticamente desde la configuración.
 - El adaptador `openai` es un loop mínimo de agente con herramientas de archivos (cuatro herramientas, sin shell), no un agente de programación completo con terminal; para agentes con terminal usá `command`.
 - El costo solo se calcula cuando `pricing` está configurado; los conteos de tokens vienen del campo `usage` del proveedor.
-- Los reportes muestran las estadísticas completas del diff final y los transcripts, pero no los hunks completos del parche unificado.
+- La creación del sandbox copia el árbol del repositorio; los repositorios muy grandes pagan ese costo en cada trial. `sandbox.exclude` y `linkNodeModules` lo mantienen manejable.
+- Los parches del diff se truncan a 24 KiB / 400 líneas por archivo para que los reportes se puedan compartir; los archivos binarios conservan solo las estadísticas.
+- `compare` trabaja con runs guardados en `runsDir`; no descarga baselines remotos.
 - Sin dashboard web, sin base de datos, sin ejecución remota: los runs son archivos JSON y documentos HTML en disco.
 
-Próximos pasos naturales: más adaptadores de primera clase (Anthropic Messages, OpenAI Responses, servidores de herramientas MCP), guardar parches unificados, comparación/diff de runs, snapshots de baseline para CI y sandboxing con contenedores.
+Próximos pasos naturales: más adaptadores de primera clase (Anthropic Messages, OpenAI Responses, servidores de herramientas MCP), sandboxing con contenedores y snapshots de baseline para CI.
 
 ## Licencia
 

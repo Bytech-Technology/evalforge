@@ -49,7 +49,7 @@ describe("evalforge CLI", () => {
 
         const help = await runCli(["--help"], cwd);
         expect(help.code).toBe(0);
-        for (const command of ["init", "validate", "run", "runs", "report"]) {
+        for (const command of ["init", "validate", "run", "runs", "compare", "report"]) {
             expect(help.stdout).toContain(command);
         }
     });
@@ -92,6 +92,13 @@ describe("evalforge CLI", () => {
         expect(validate.stdout).toContain("oracle (oracle)");
         expect(validate.stdout).toContain("noop (noop)");
 
+        const verify = await runCli(["validate", "--verify"], projectDir);
+        expect(verify.code).toBe(0);
+        expect(verify.stdout).toContain("Verifying tasks");
+        expect(verify.stdout).toContain("fix-slugify verified in");
+        expect(verify.stdout).toContain("All 1 task verified.");
+        expect(verify.stdout).toContain("Project is valid.");
+
         const run = await runCli(["run", "--json"], projectDir);
         expect(run.code).toBe(0);
         const parsed = JSON.parse(run.stdout) as {
@@ -128,6 +135,53 @@ describe("evalforge CLI", () => {
         expect(report.code).toBe(0);
         const customReport = await readFile(path.join(projectDir, "out", "report.html"), "utf8");
         expect(customReport).toContain(parsed.id);
+
+        // Segundo run guardado: solo oracle, para comparar contra el primero (oracle + noop).
+        const secondRun = await runCli(["run", "-a", "oracle"], projectDir);
+        expect(secondRun.code).toBe(0);
+        const listedAfter = JSON.parse((await runCli(["runs", "--json"], projectDir)).stdout) as Array<{
+            id: string;
+        }>;
+        expect(listedAfter).toHaveLength(2);
+        const secondId = listedAfter[0].id;
+        expect(secondId).not.toBe(parsed.id);
+
+        const compare = await runCli(["compare", parsed.id, secondId], projectDir);
+        expect(compare.code).toBe(0);
+        expect(compare.stdout).toContain(`Compare ${parsed.id} → ${secondId}`);
+        expect(compare.stdout).toContain("50.0% (1/2) → 100.0% (1/1)");
+        expect(compare.stdout).toContain("+50.0 pts");
+        expect(compare.stdout).toContain("No regressions detected.");
+
+        const compareJson = await runCli(["compare", parsed.id, secondId, "--json"], projectDir);
+        expect(compareJson.code).toBe(0);
+        const comparison = JSON.parse(compareJson.stdout) as {
+            baseId: string;
+            candidateId: string;
+            deltaPassRate: number;
+            regressions: unknown[];
+            improvements: unknown[];
+        };
+        expect(comparison).toMatchObject({
+            baseId: parsed.id,
+            candidateId: secondId,
+            deltaPassRate: 0.5,
+            regressions: [],
+        });
+
+        const gatePass = await runCli(["compare", parsed.id, "--fail-on-regression"], projectDir);
+        expect(gatePass.code).toBe(0);
+
+        const gateFail = await runCli(
+            ["compare", secondId, parsed.id, "--fail-on-regression"],
+            projectDir,
+        );
+        expect(gateFail.code).toBe(1);
+        expect(gateFail.stderr).toContain("Regression gate failed");
+
+        const missingCompare = await runCli(["compare", "does-not-exist"], projectDir);
+        expect(missingCompare.code).toBe(1);
+        expect(missingCompare.stderr).toContain('Run "does-not-exist" not found');
 
         const humanRun = await runCli(["run", "-a", "noop", "--no-save"], projectDir);
         expect(humanRun.code).toBe(0);
