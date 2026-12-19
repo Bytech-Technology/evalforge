@@ -150,16 +150,16 @@ evalforge run -a my-agent -t fix-slugify -n 3
 
 [`examples/real-world/`](https://github.com/Bytech-Technology/evalforge/tree/main/examples/real-world) is a three-task suite built from the **committed public state** of two real projects: a static site build ([ML_website](https://github.com/Bytech-Technology/ML_website)) and an Express + EJS app ([toolBox](https://github.com/Bytech-Technology/toolBox)). The tasks cover config validation and unresolved build tokens, accent-insensitive search in a real browser UI (rendered EJS + jsdom), and Express route resolution. Each task has a golden patch, protected checks and behavioral assertions.
 
-The recorded run on 2026-12-18 (1 trial per task, 300s timeout) against two free OpenCode models:
+The recorded v0.2.0 run on 2026-12-18 (1 trial per task, 300s timeout) against two free OpenCode models:
 
-| Agent | Passed | Avg trial time | Evidence |
-| --- | --- | --- | --- |
-| `oracle` | 3/3 | 35.5s | Golden patches apply; every check passes. |
-| `noop` | 0/3 | 34.2s | Untouched repositories fail every check. |
-| `opencode-deepseek` | 3/3 | 1m 48s | Smaller diffs; no leftover files. |
-| `opencode-big-pickle` | 3/3 | 3m 30s | Correct fixes, but ~2x slower and left a scratch file in one diff. |
+| Agent | Passed | Avg trial time | Avg agent time | Evidence |
+| --- | --- | --- | --- | --- |
+| `oracle` | 3/3 | 32.5s | 239ms | Golden patches apply; every check passes. |
+| `noop` | 0/3 | 32.3s | 0ms | Untouched repositories fail every check. |
+| `opencode-deepseek` | 3/3 | 1m 38s | 1m 12s | Smaller, in-scope diffs; fastest real agent. |
+| `opencode-big-pickle` | 3/3 | 2m 24s | 1m 58s | Correct fixes, 42–52s slower per task at 300s. |
 
-Both agents solved all three tasks at 300s. In an earlier run with 120s/180s limits, the slower agent timed out on both larger tasks while the faster one passed — the reports record both outcomes. Full per-task numbers, diffs, check output and the exact commands are in [`examples/real-world/RESULTS.md`](https://github.com/Bytech-Technology/evalforge/blob/main/examples/real-world/RESULTS.md).
+Both agents solved all three tasks at 300s. In an earlier run with 120s/180s limits, the slower agent timed out on both larger tasks while the faster one passed — the reports record both outcomes. Full per-task numbers, phase timings, diffs, check output and the exact commands are in [`examples/real-world/RESULTS.md`](https://github.com/Bytech-Technology/evalforge/blob/main/examples/real-world/RESULTS.md).
 
 ---
 

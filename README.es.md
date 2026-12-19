@@ -153,16 +153,16 @@ evalforge run -a mi-agente -t fix-slugify -n 3
 
 [`examples/real-world/`](https://github.com/Bytech-Technology/evalforge/tree/main/examples/real-world) es una suite de tres tareas construida desde el **estado público commiteado** de dos proyectos reales: un build de sitio estático ([ML_website](https://github.com/Bytech-Technology/ML_website)) y una app Express + EJS ([toolBox](https://github.com/Bytech-Technology/toolBox)). Las tareas cubren validación de configuración y tokens sin resolver en el build, búsqueda insensible a acentos en una UI real (vistas EJS renderizadas + jsdom) y resolución de rutas de Express. Cada tarea tiene parche dorado, checks protegidos y aserciones de comportamiento.
 
-El run registrado el 2026-12-18 (1 trial por tarea, timeout de 300s) contra dos modelos gratuitos de OpenCode:
+El run registrado con v0.2.0 el 2026-12-18 (1 trial por tarea, timeout de 300s) contra dos modelos gratuitos de OpenCode:
 
-| Agente | Aprobadas | Tiempo promedio | Evidencia |
-| --- | --- | --- | --- |
-| `oracle` | 3/3 | 35,5s | Los parches dorados aplican; todos los checks pasan. |
-| `noop` | 0/3 | 34,2s | Los repositorios intactos fallan todos los checks. |
-| `opencode-deepseek` | 3/3 | 1m 48s | Diffs más chicos; sin archivos sobrantes. |
-| `opencode-big-pickle` | 3/3 | 3m 30s | Arreglos correctos, pero ~2x más lento y dejó un archivo temporal en un diff. |
+| Agente | Aprobadas | Tiempo promedio | Tiempo de agente promedio | Evidencia |
+| --- | --- | --- | --- | --- |
+| `oracle` | 3/3 | 32,5s | 239ms | Los parches dorados aplican; todos los checks pasan. |
+| `noop` | 0/3 | 32,3s | 0ms | Los repositorios intactos fallan todos los checks. |
+| `opencode-deepseek` | 3/3 | 1m 38s | 1m 12s | Diffs más chicos y en alcance; el agente real más rápido. |
+| `opencode-big-pickle` | 3/3 | 2m 24s | 1m 58s | Arreglos correctos, 42–52s más lento por tarea con 300s. |
 
-Ambos agentes resolvieron las tres tareas con 300s. En un run anterior con límites de 120s/180s, el agente más lento expiró en las dos tareas más grandes y el más rápido pasó — los reportes registran ambos resultados. Los números por tarea, diffs, salida de checks y los comandos exactos están en [`examples/real-world/RESULTS.md`](https://github.com/Bytech-Technology/evalforge/blob/main/examples/real-world/RESULTS.md).
+Ambos agentes resolvieron las tres tareas con 300s. En un run anterior con límites de 120s/180s, el agente más lento expiró en las dos tareas más grandes y el más rápido pasó — los reportes registran ambos resultados. Los números por tarea, los timings por fase, los diffs, la salida de checks y los comandos exactos están en [`examples/real-world/RESULTS.md`](https://github.com/Bytech-Technology/evalforge/blob/main/examples/real-world/RESULTS.md).
 
 ---
 
