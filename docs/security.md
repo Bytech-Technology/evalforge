@@ -58,8 +58,9 @@ The `openai` adapter's tools (`list_files`, `read_file`, `write_file`, `delete_f
 - Empty, missing or NUL-containing paths are rejected.
 - Absolute paths are rejected (`resolveInside`).
 - Relative paths that resolve outside the root are rejected (`..` escapes, prefix tricks).
-- Every existing target — including a symlink file — is resolved with `realpath` and must stay inside the workspace, so `read_file` and `list_files` cannot follow a symlink outside and `write_file` cannot write through one. `delete_file` removes the link itself, never its target.
-- For `write_file` and `delete_file`, the nearest existing ancestor is resolved before any directory is created; if an intermediate component is a symlink pointing outside the workspace, the operation is refused without creating directories on the other side.
+- Every existing target — including a symlink file — is resolved with `realpath` and must stay inside the workspace, so `read_file` and `list_files` cannot follow a symlink outside. `delete_file` removes the link itself, never its target.
+- `write_file` rejects symbolic links as write targets — dangling, internal or external — using `lstat` before opening, and opens with `O_NOFOLLOW` on POSIX. On Windows, Node.js does not expose `O_NOFOLLOW`; the `lstat` check is still applied and a local race remains (EvalForge is not an OS-level sandbox).
+- For `write_file` and `delete_file`, the nearest existing ancestor is resolved before any directory is created; a dangling symlink or one pointing outside the workspace is refused without creating directories on the other side.
 - Write and delete reject any path containing a `.git`, `node_modules` or `.evalforge` segment.
 - Read results over 60,000 characters are truncated; `list_files` is capped at 500 entries and hides `.git`, `node_modules`, `.evalforge`, `dist`, `coverage`.
 

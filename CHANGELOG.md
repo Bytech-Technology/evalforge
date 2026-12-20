@@ -2,6 +2,12 @@
 
 All notable changes to EvalForge are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Security
+
+- **File-tool symlink hardening (P1-A)**: `write_file` now rejects symbolic links as write targets — dangling, internal or external — using `lstat` before opening, and uses `O_NOFOLLOW` where available (POSIX). Dangling intermediate directory symlinks are rejected before creating directories. Covered by tests for dangling file/directory symlinks, internal symlinks, external symlinks and link deletion.
+
 ## 0.2.0 - 2026-12-18
 
 Measurement, auditability and comparison release.

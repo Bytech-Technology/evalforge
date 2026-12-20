@@ -204,9 +204,10 @@ Other error outcomes: non-2xx HTTP responses become `API error <status>: <provid
 The file tools are confined to the trial workspace:
 
 - Paths must be non-empty relative strings. Absolute paths and `..` escapes throw.
-- For writes and deletes, the resolved parent directory (after symlinks) must still be inside the workspace.
+- For writes and deletes, the resolved parent directory (after symlinks) must still be inside the workspace; dangling or escaping directory symlinks are refused before creating anything.
+- `write_file` rejects symbolic links as write targets (dangling, internal or external) with `lstat` and uses `O_NOFOLLOW` where the platform supports it. A local TOCTOU race remains, especially on Windows; these tools constrain a confused model, not a hostile local process.
 - Writing or deleting anything under a `.git`, `node_modules` or `.evalforge` path segment is refused.
-- Reads follow the same path resolution, so `../secret` is rejected with `Path escapes the sandbox`.
+- Reads follow the same path resolution, so `../secret` is rejected with `Path escapes the sandbox` and symlinks pointing outside the workspace are refused.
 
 These checks protect the host from a confused model, not from a malicious local process. See [the security guide](security.md) for the full threat model.
 

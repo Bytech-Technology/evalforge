@@ -1,10 +1,14 @@
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { constants, type Stats } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 const IGNORED_DIRS = new Set([".git", "node_modules", ".evalforge", "dist", "coverage"]);
 const PROTECTED_SEGMENTS = new Set([".git", "node_modules", ".evalforge"]);
 const MAX_FILES = 500;
 const MAX_READ_CHARS = 60_000;
+// O_NOFOLLOW no está definido en Windows; lstat() sigue siendo la barrera principal allí.
+const O_NOFOLLOW = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+const WRITE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | O_NOFOLLOW;
 
 export const TOOL_NAMES = new Set(["list_files", "read_file", "write_file", "delete_file"]);
 
@@ -125,15 +129,28 @@ async function assertRealInside(root: string, target: string, message: string): 
     }
 }
 
-/** Valida el destino si ya existe (por ejemplo un symlink que apunta afuera). */
-async function assertExistingTargetInside(root: string, target: string, message: string): Promise<void> {
+/**
+ * Valida que el destino de una escritura no sea un symlink (aunque esté colgante)
+ * ni un archivo especial. lstat() no sigue el enlace, así que detecta también un
+ * symlink cuyo realpath() daría ENOENT y que writeFile() seguiría creando afuera.
+ */
+async function assertWritableTarget(root: string, target: string, relative: string): Promise<void> {
+    let info: Stats;
     try {
-        await assertRealInside(root, target, message);
+        info = await lstat(target);
     } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-            throw error;
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return;
         }
+        throw error;
     }
+    if (info.isSymbolicLink()) {
+        throw new Error(`Writing through a symbolic link is not allowed: ${normalizeRelative(relative)}`);
+    }
+    if (!info.isFile()) {
+        throw new Error(`Target is not a regular file: ${normalizeRelative(relative)}`);
+    }
+    await assertRealInside(root, target, "Writing outside the sandbox is not allowed.");
 }
 
 /**
@@ -152,11 +169,33 @@ async function ensureParentInside(root: string, target: string): Promise<void> {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT" || probe === path.dirname(probe)) {
                 throw error;
             }
+            // realpath() devuelve ENOENT también para un symlink colgante; lstat() lo distingue
+            // de un componente que realmente no existe y evita crear directorios a través de él.
+            let probeInfo: Stats | undefined;
+            try {
+                probeInfo = await lstat(probe);
+            } catch (lstatError) {
+                if ((lstatError as NodeJS.ErrnoException).code !== "ENOENT") {
+                    throw lstatError;
+                }
+            }
+            if (probeInfo?.isSymbolicLink()) {
+                throw new Error("Writing through a symbolic link is not allowed.");
+            }
             probe = path.dirname(probe);
         }
     }
     await mkdir(parent, { recursive: true });
     await assertRealInside(root, parent, "Writing outside the sandbox is not allowed.");
+}
+
+async function writeTextFile(target: string, content: string): Promise<void> {
+    const handle = await open(target, WRITE_FLAGS, 0o666);
+    try {
+        await handle.writeFile(content, "utf8");
+    } finally {
+        await handle.close();
+    }
 }
 
 async function listFiles(root: string, relative: string): Promise<string[]> {
@@ -270,13 +309,18 @@ export async function executeTool(
                 assertWritablePath(rel);
                 const target = resolveInside(workdir, rel);
                 await ensureParentInside(workdir, target);
-                // Si el destino ya existe y es un symlink, escribiría a través de él.
-                await assertExistingTargetInside(
-                    workdir,
-                    target,
-                    "Writing outside the sandbox is not allowed.",
-                );
-                await writeFile(target, args.content, "utf8");
+                // Rechaza symlinks colgantes/internos/externos como destino final.
+                await assertWritableTarget(workdir, target, rel);
+                try {
+                    await writeTextFile(target, args.content);
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code === "ELOOP") {
+                        throw new Error(
+                            `Writing through a symbolic link is not allowed: ${normalizeRelative(rel)}`,
+                        );
+                    }
+                    throw error;
+                }
                 return { content: `Wrote ${args.content.length} chars to ${normalizeRelative(rel)}.` };
             }
             case "delete_file": {

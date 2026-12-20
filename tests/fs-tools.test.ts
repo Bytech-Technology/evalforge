@@ -158,13 +158,112 @@ describe("executeTool", () => {
 
         const write = await executeTool(root, "write_file", { path: "link.txt", content: "hacked" });
         expect(write.isError).toBe(true);
-        expect(write.content).toMatch(/Writing outside the sandbox/i);
+        expect(write.content).toMatch(/symbolic link/i);
         expect(await readFile(secret, "utf8")).toBe("top-secret");
 
         // Removing the link itself is safe and does not touch the target.
         const del = await executeTool(root, "delete_file", { path: "link.txt" });
         expect(del.isError).toBeUndefined();
         expect(await readFile(secret, "utf8")).toBe("top-secret");
+    });
+
+    it("rejects writing through a dangling file symlink without creating the outside target", async (ctx) => {
+        const root = await tempDir();
+        const outside = await tempDir();
+        const external = path.join(outside, "new-file.txt");
+        try {
+            await symlink(external, path.join(root, "output.txt"), "file");
+        } catch {
+            ctx.skip();
+            return;
+        }
+
+        const write = await executeTool(root, "write_file", { path: "output.txt", content: "escaped" });
+        expect(write.isError).toBe(true);
+        expect(write.content).toMatch(/symbolic link/i);
+        expect(existsSync(external)).toBe(false);
+    });
+
+    it("rejects a file symlink as a write target even when it points inside the workspace", async (ctx) => {
+        const root = await tempDir();
+        await writeFiles(root, { "real.txt": "original" });
+        try {
+            await symlink(path.join(root, "real.txt"), path.join(root, "link.txt"), "file");
+        } catch {
+            ctx.skip();
+            return;
+        }
+
+        const read = await executeTool(root, "read_file", { path: "link.txt" });
+        expect(read.isError).toBeUndefined();
+        expect(read.content).toBe("original");
+
+        const write = await executeTool(root, "write_file", { path: "link.txt", content: "changed" });
+        expect(write.isError).toBe(true);
+        expect(write.content).toMatch(/symbolic link/i);
+        expect(await readFile(path.join(root, "real.txt"), "utf8")).toBe("original");
+    });
+
+    it("rejects writing through a dangling symlink whose target is inside the workspace", async (ctx) => {
+        const root = await tempDir();
+        const internal = path.join(root, "missing.txt");
+        try {
+            await symlink(internal, path.join(root, "link.txt"), "file");
+        } catch {
+            ctx.skip();
+            return;
+        }
+
+        const write = await executeTool(root, "write_file", { path: "link.txt", content: "nope" });
+        expect(write.isError).toBe(true);
+        expect(write.content).toMatch(/symbolic link/i);
+        expect(existsSync(internal)).toBe(false);
+    });
+
+    it("rejects writing through a dangling directory symlink without creating anything outside", async (ctx) => {
+        const root = await tempDir();
+        const outside = await tempDir();
+        const missingDir = path.join(outside, "missing-dir");
+        try {
+            await symlink(
+                missingDir,
+                path.join(root, "linked"),
+                process.platform === "win32" ? "junction" : "dir",
+            );
+        } catch {
+            ctx.skip();
+            return;
+        }
+
+        const write = await executeTool(root, "write_file", {
+            path: "linked/new-dir/escaped.txt",
+            content: "nope",
+        });
+        expect(write.isError).toBe(true);
+        expect(write.content).toMatch(/symbolic link|outside the sandbox/i);
+        expect(existsSync(missingDir)).toBe(false);
+        expect(existsSync(path.join(outside, "new-dir"))).toBe(false);
+    });
+
+    it("deletes a directory symlink without touching the outside target", async (ctx) => {
+        const root = await tempDir();
+        const outside = await tempDir();
+        await writeFiles(outside, { "keep.txt": "keep" });
+        try {
+            await symlink(
+                outside,
+                path.join(root, "linked"),
+                process.platform === "win32" ? "junction" : "dir",
+            );
+        } catch {
+            ctx.skip();
+            return;
+        }
+
+        const del = await executeTool(root, "delete_file", { path: "linked" });
+        expect(del.isError).toBeUndefined();
+        expect(existsSync(path.join(root, "linked"))).toBe(false);
+        expect(await readFile(path.join(outside, "keep.txt"), "utf8")).toBe("keep");
     });
 
     it("returns tool errors instead of throwing for unknown tools and bad arguments", async () => {
