@@ -1,11 +1,12 @@
 import pc from "picocolors";
+import { summarizeCost } from "../core/cost.js";
 import { computePassAtK } from "../core/stats.js";
-import type { RunResult, TrialResult } from "../core/types.js";
+import type { CostSummary, RunResult, TrialResult } from "../core/types.js";
 import {
+    formatCostValue,
     formatDuration,
     formatPercent,
     formatTokens,
-    formatUsd,
 } from "../utils/format.js";
 
 export type Align = "left" | "right";
@@ -76,7 +77,7 @@ export function formatTrialLines(trial: TrialResult): string[] {
     return lines;
 }
 
-interface AgentRow {
+interface AgentRow extends CostSummary {
     agent: string;
     passRate: number;
     passed: number;
@@ -96,17 +97,13 @@ export function buildConsoleLeaderboard(run: RunResult): AgentRow[] {
         const trials = run.results.filter((trial) => trial.agent === agent);
         const passed = trials.filter((trial) => trial.passed).length;
         const hasTokens = trials.some((trial) => trial.agentOutcome?.tokens !== undefined);
-        const hasCost = trials.some((trial) => trial.agentOutcome?.costUsd !== undefined);
+        const cost = summarizeCost(trials);
         const inputTokens = trials.reduce(
             (sum, trial) => sum + (trial.agentOutcome?.tokens?.inputTokens ?? 0),
             0,
         );
         const outputTokens = trials.reduce(
             (sum, trial) => sum + (trial.agentOutcome?.tokens?.outputTokens ?? 0),
-            0,
-        );
-        const totalCost = trials.reduce(
-            (sum, trial) => sum + (trial.agentOutcome?.costUsd ?? 0),
             0,
         );
         const totalDuration = trials.reduce((sum, trial) => sum + trial.durationMs, 0);
@@ -128,6 +125,7 @@ export function buildConsoleLeaderboard(run: RunResult): AgentRow[] {
             return failedOutcome || harnessError;
         }).length;
         return {
+            ...cost,
             agent,
             passRate: summary?.passRate ?? (trials.length > 0 ? passed / trials.length : 0),
             passed,
@@ -137,7 +135,7 @@ export function buildConsoleLeaderboard(run: RunResult): AgentRow[] {
             tokens: hasTokens
                 ? `${formatTokens(inputTokens)} / ${formatTokens(outputTokens)}`
                 : "-",
-            cost: hasCost ? formatUsd(totalCost) : "-",
+            cost: formatCostValue(cost),
             errors,
             passAtK: summary?.passAtK?.length ? summary.passAtK : computePassAtK(trials),
         };
@@ -172,7 +170,8 @@ export function formatRunSummary(run: RunResult): string {
     );
     const total = run.summary?.totalTrials ?? run.results.length;
     const passed = run.summary?.passedTrials ?? run.results.filter((trial) => trial.passed).length;
-    const header = `${passed}/${total} trials passed (${formatPercent(total > 0 ? passed / total : 0)}) in ${formatDuration(run.durationMs)}`;
+    const cost = summarizeCost(run.results);
+    const header = `${passed}/${total} trials passed (${formatPercent(total > 0 ? passed / total : 0)}) in ${formatDuration(run.durationMs)} · cost ${formatCostValue(cost)}`;
     const withPassAtK = buildConsoleLeaderboard(run).filter((row) => row.passAtK.length > 1);
     const lines = [`${pc.bold("Summary")} ${pc.dim("·")} ${header}`, table];
     if (withPassAtK.length > 0) {

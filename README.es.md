@@ -76,7 +76,7 @@ Los benchmarks de proveedores te dicen cómo puntuó un modelo en las tareas de 
 | ¿Pudo aprobar haciendo trampa? | Las **rutas protegidas** (`protect:`) se restauran desde el baseline *antes* de correr los checks y *antes* de calcular el diff. Editar, borrar o agregar tests no compra un aprobado — y el diff muestra solo el trabajo que sobrevivió. |
 | ¿Es confiable o tuvo suerte? | Corré `-n 5` trials por tarea y compará **pass@1 … pass@k** con el estimador insesgado, no con una única muestra afortunada. |
 | ¿El benchmark en sí sirve? | `oracle` aplica el parche dorado de la tarea (debe pasar); `noop` no hace nada (debe fallar). Si esos dos no discrepan, el problema es la tarea, no el agente. |
-| ¿Cuánto costó? | Uso de tokens y costo estimado en USD por trial y por agente, agregados en el resumen, la tabla de consola y el reporte. |
+| ¿Cuánto costó? | Uso de tokens y costo (informado o estimado) por trial y por agente con cobertura de costos, agregados en el resumen, la tabla de consola y el reporte. El costo desconocido es `—`, nunca `$0`. |
 | ¿Puedo ver *por qué* falló? | Cada trial guarda la salida de cada check, el motivo de falla, las estadísticas del diff final y el transcript del agente. El reporte HTML es un solo archivo sin CDN, sin recursos externos y con todo escapado. |
 
 Principios de diseño:
@@ -129,11 +129,11 @@ PASS oracle · fix-slugify t1 · 4.2s (agent 2ms) · +2 -1
 FAIL noop · fix-slugify t1 · 3.9s (agent 0ms) · +0 -0
      reason: check "tests" failed
 
-Summary · 1/2 trials passed (50.0%) in 4.3s
-Agent   Pass rate  Passed  Avg agent / total  Tokens in / out  Cost  Errors
-------  ---------  ------  -----------------  ---------------  ----  ------
-oracle     100.0%     1/1       2ms / 4.2s                -     -       0
-noop         0.0%     0/1       0ms / 3.9s                -     -       0
+Summary · 1/2 trials passed (50.0%) in 4.3s · cost — (0/2)
+Agent   Pass rate  Passed  Avg agent / total  Tokens in / out     Cost  Errors
+------  ---------  ------  -----------------  ---------------  -------  ------
+oracle     100.0%     1/1       2ms / 4.2s                -  — (0/1)       0
+noop         0.0%     0/1       0ms / 3.9s                -  — (0/1)       0
 
 Saved run 20261218-012355-c25f to .evalforge\runs\20261218-012355-c25f
 HTML report: .evalforge\runs\20261218-012355-c25f\report.html
@@ -419,7 +419,7 @@ Las API keys o la configuración que necesiten esos CLIs se heredan de tu entorn
     # scripts/run-agent.mjs lee process.env.EVALFORGE_PROMPT y cwd = sandbox
 ```
 
-> El adaptador `command` no aporta uso de tokens ni costo; esas columnas muestran `—`. El exit code 0 se interpreta como "completed".
+> El adaptador `command` no aporta uso de tokens ni costo; esas columnas muestran `-` y `— (0/N)` (costo desconocido, no `$0`). El exit code 0 se interpreta como "completed".
 
 ### `openai` — chat completions compatible con OpenAI, con herramientas de archivos
 
@@ -463,7 +463,7 @@ Cómo funciona el loop:
 - Los mensajes arrancan con un system prompt corto (trabajar dentro del repo, inspeccionar antes de editar, escribir el contenido completo de los archivos, mantener cambios mínimos, no tocar `.git` ni `node_modules`, terminar con un resumen y sin tool calls) seguido del prompt de la tarea.
 - Al modelo se le ofrecen cuatro herramientas de función: `list_files`, `read_file` (con `startLine`/`endLine` opcionales), `write_file` (contenido completo) y `delete_file`.
 - **Las herramientas están enjauladas en el workspace del trial.** Se rechazan rutas absolutas, escapes con `..` y symlinks que salgan del workspace. Se rechazan escrituras y borrados dentro de `.git`, `node_modules` y `.evalforge`. Los errores de herramienta se devuelven al modelo como resultado para que pueda recuperarse. `list_files` omite `.git`, `node_modules`, `.evalforge`, `dist` y `coverage`; `read_file` trunca a 60.000 caracteres.
-- El `usage.prompt_tokens` / `usage.completion_tokens` de cada respuesta se suma a lo largo de los pasos. Si `pricing` está configurado, `costUsd` se calcula como `inputTokens / 1e6 * inputPerMillion + outputTokens / 1e6 * outputPerMillion`.
+- El `usage.prompt_tokens` / `usage.completion_tokens` de cada respuesta se suma a lo largo de los pasos. Si `pricing` está configurado, `costUsd` se calcula como `inputTokens / 1e6 * inputPerMillion + outputTokens / 1e6 * outputPerMillion` y se marca `costSource: "estimated"`, que alimenta `estimatedCost` en resúmenes y comparaciones. Sin `pricing`, el costo queda desconocido (totales `null`, `— (N/M)` en los reportes) en vez de convertirse en `$0`.
 - El loop termina cuando el modelo responde sin tool calls. Falla con estado `error` si el modelo supera `maxSteps` sin una respuesta final, ante respuestas no-2xx (con el mensaje de error de la API), ante JSON inválido o cuando no hay `choices[0].message`.
 - Los timeouts se aplican al trial completo (`AbortSignal.timeout`), no solo por request.
 - La API key se lee de la variable de entorno indicada por `apiKeyEnv` en tiempo de ejecución. Si no está seteada, la petición se envía **sin** header `Authorization` — útil para servidores locales, y `evalforge validate` imprime una advertencia. La key nunca se escribe en la configuración, los transcripts ni los reportes.
@@ -509,11 +509,11 @@ El exit code es `0` cuando el run se completa, aunque fallen trials — EvalForg
 
 ### `evalforge runs`
 
-Lista los runs guardados con hora de inicio (UTC), agentes, cantidad de trials, trials aprobados, duración y costo total. `--json` imprime los metadatos de cada run, del más nuevo al más viejo.
+Lista los runs guardados con hora de inicio (UTC), agentes, cantidad de trials, trials aprobados, duración y costo total con cobertura (`N/M` trials con costo; `—` si es desconocido). `--json` imprime los metadatos de cada run, del más nuevo al más viejo.
 
 ### `evalforge compare <base> [candidate]`
 
-Compara dos runs guardados (el candidato por defecto es el último) e imprime los deltas generales, una tabla por agente y las tareas que regresaron, mejoraron, se agregaron o se quitaron. `--json` imprime la comparación completa; `--fail-on-regression` sale con código `1` cuando alguna tarea regresó o bajó el pass rate general. Ver [Comparar runs y compuertas de CI](#comparar-runs-y-compuertas-de-ci).
+Compara dos runs guardados (el candidato por defecto es el último) después de verificar la compatibilidad de `suiteFingerprint`, e imprime los deltas generales, una tabla por agente con cobertura de costos y las tareas que regresaron, mejoraron, se agregaron, se quitaron o se modificaron. Si el benchmark cambió (`benchmarkChanged: true`), la salida lo advierte y la comparación por tarea se restringe a las tareas comunes y sin modificar. `--json` imprime la comparación completa; `--fail-on-regression` sale con código `1` cuando alguna tarea comparable regresó o bajó el pass rate general, y se niega a actuar como compuerta cuando la suite es incompatible salvo que se pase `--allow-incompatible-suites` (que fuerza una comparación informativa y sólo evalúa tareas comparables). Ver [Comparar runs y compuertas de CI](#comparar-runs-y-compuertas-de-ci).
 
 ### `evalforge report [runId]`
 
@@ -544,9 +544,9 @@ Los runs guardados por la v0.3 tienen `schemaVersion: 3` y un `manifest` con tre
 
 El reporte HTML es un único archivo estático con CSS inline, un script inline de mejoras y una isla de datos JSON (`<script type="application/json" id="evalforge-run">`) y **sin peticiones, fuentes ni scripts externos**. Trae temas oscuro y claro (sigue `prefers-color-scheme`, con un toggle que recuerda tu elección) y sigue siendo legible con JavaScript deshabilitado. Incluye:
 
-- **Resumen:** pass rate y aprobados/trials, agentes, tareas y trials por tarea, duración y concurrencia, costo estimado y tokens de entrada/salida. El encabezado del leaderboard también señala errores de agente o del harness.
+- **Resumen:** pass rate y aprobados/trials, agentes, tareas y trials por tarea, duración y concurrencia, costo (con cobertura `N/M trials with cost`) y tokens de entrada/salida. El encabezado del leaderboard también señala errores de agente o del harness.
 - **Dónde se fue el tiempo:** una barra apilada con los totales por fase (sandbox, setup, agent, protect, checks, diff) de todos los trials con timings, visible cuando el run tiene tiempos por fase.
-- **Leaderboard:** agentes ordenados por pass rate, con badges de aprobación por tarea, columnas separadas de **Agent time** y **Total time**, tokens de entrada/salida y costo estimado.
+- **Leaderboard:** agentes ordenados por pass rate, con badges de aprobación por tarea, columnas separadas de **Agent time** y **Total time**, tokens de entrada/salida y costo con cobertura. El costo desconocido se muestra `— (0/N)`, un cero real `$0.00 (N/N)`, y un ratio parcial indica que el total cubre sólo los trials que informaron costo.
 - **pass@k:** se muestra cuando los agentes corrieron más de un trial por tarea.
 - **Cobertura de tareas:** cada tarea con sus tags y qué agentes la resolvieron.
 - **Manifiesto del run:** los hashes de configuración, suite y entorno, la revisión/estado dirty/hash de contenido por repositorio, los hashes de lockfiles, las huellas de agentes con la metadata del modelo informada por el proveedor y, por tarea, su prompt, comandos de setup, checks, rutas protegidas y hash del parche dorado (los runs v0.2 muestran sólo el hash de configuración y las definiciones de tarea heredadas).
@@ -563,11 +563,11 @@ PASS oracle · fix-slugify t2 · 4.1s (agent 1.5s) · +2 -1
 FAIL noop · fix-slugify t1 · 3.8s (agent 0ms) · +0 -0
      reason: check "tests" failed
 
-Summary · 3/6 trials passed (50.0%) in 11.9s
-Agent   Pass rate  Passed  Avg agent / total  Tokens in / out  Cost  Errors
-------  ---------  ------  -----------------  ---------------  ----  ------
-oracle     100.0%     3/3     1.5s / 4.2s                -     -       0
-noop         0.0%     0/3      0ms / 3.7s                -     -       0
+Summary · 3/6 trials passed (50.0%) in 11.9s · cost — (0/6)
+Agent   Pass rate  Passed  Avg agent / total  Tokens in / out     Cost  Errors
+------  ---------  ------  -----------------  ---------------  -------  ------
+oracle     100.0%     3/3     1.5s / 4.2s                -  — (0/3)       0
+noop         0.0%     0/3      0ms / 3.7s                -  — (0/3)       0
 
 pass@k
   oracle                 pass@1 100.0% · pass@2 100.0% · pass@3 100.0%
@@ -588,21 +588,25 @@ evalforge compare 20261218-031634-bedb latest
 
 ```text
 Compare 20261218-031634-bedb → 20261218-041522-7ac1
-Overall  66.7% (2/3) → 75.0% (3/4)  +8.3 pts  ·  duration 5.0s → 4.0s (-1.0s)  ·  cost $0.03 → $0.03 (-$0.0040)
+Overall  66.7% (2/3) → 75.0% (3/4)  +8.3 pts  ·  duration 5.0s → 4.0s (-1.0s)  ·  cost $0.04 (3/3) → $0.03 (4/4) (-$0.0040)
 
-Agent       Base pass  Candidate pass     Δ pass  Avg agent time  Δ agent time    Δ cost
--------  ------------  --------------  ---------  --------------  ------------  --------
-agent-a   50.0% (1/2)    100.0% (2/2)  +50.0 pts     1.5s → 1.0s        -500ms  -$0.0050
-agent-b  100.0% (1/1)     50.0% (1/2)  -50.0 pts   500ms → 500ms           0ms  +$0.0010
+Agent       Base pass  Candidate pass     Δ pass  Avg agent time  Δ agent time    Δ cost  Cost coverage
+-------  ------------  --------------  ---------  --------------  ------------  --------  -------------
+agent-a   50.0% (1/2)    100.0% (2/2)  +50.0 pts     1.5s → 1.0s        -500ms  -$0.0050      2/2 → 2/2
+agent-b  100.0% (1/1)     50.0% (1/2)  -50.0 pts   500ms → 500ms           0ms  +$0.0010      1/1 → 2/2
 
 Regressions
   agent-b · task-1: 100.0% (1/1) → 0.0% (0/1)
 Improvements
   agent-a · task-2: 0.0% (0/1) → 100.0% (1/1)
-Added: agent-b · task-3
+Added: agent-b · task-2
 ```
 
-`--json` imprime la comparación completa para dashboards, y `--fail-on-regression` sale con código `1` cuando alguna tarea regresó o bajó el pass rate general, así que sirve como compuerta de CI.
+Antes de comparar, EvalForge verifica que ambos runs compartan el mismo `suiteFingerprint` (contenido efectivo del repo, revisión base, estado dirty, tareas resueltas y configuración de la suite). Si las huellas difieren, la comparación se marca `benchmarkChanged: true`, imprime una advertencia **Benchmark changed**, rotula el delta general como no comparable, lista las tareas agregadas/eliminadas/modificadas (con los campos modificados) y restringe la comparación por tarea a las tareas comunes y sin modificar. Los runs guardados antes de la v0.3 no tienen huella: se marcan `suiteCompatibility: "unknown"` con una advertencia de compatibilidad no verificada. La salida JSON agrega `suiteCompatibility`, `benchmarkChanged`, `baseSuiteFingerprint`, `candidateSuiteFingerprint` y `taskChanges`.
+
+Los costos son explícitos en vez de tratar lo desconocido como cero. Los runs, agentes y lados de la comparación exponen `costAvailable`, `costCoverage` (`withCost`/`total`/`rate`), `reportedCost` y `estimatedCost`; `totalCostUsd` es `null` cuando ningún trial tiene costo y, si no, suma sólo los trials con costo. Un cero real se muestra `$0.00 (N/N)`, lo desconocido `— (0/N)`, y una cobertura parcial `$0.03 (2/3)`.
+
+`--json` imprime la comparación completa para dashboards, y `--fail-on-regression` sale con código `1` cuando alguna tarea comparable regresó o (con suite compatible) bajó el pass rate general, así que sirve como compuerta de CI. Si `benchmarkChanged` es `true`, la compuerta se niega a correr y sale con `1` en lugar de declarar regresiones entre suites incompatibles; pasá `--allow-incompatible-suites` para forzar una comparación informativa donde la compuerta sólo evalúa tareas comunes y sin modificar.
 
 Antes de gastar tokens, `evalforge validate --verify` prueba que el benchmark esté sano: copia cada repo a un sandbox, corre `setup`, aplica el parche dorado y exige que pasen todos los checks. Un parche obsoleto o un check que falla con el arreglo de referencia se reporta antes de que corra ningún agente.
 
@@ -684,18 +688,19 @@ Exportaciones principales:
 | `loadProject`, `findConfigFile`, `CONFIG_FILE_NAMES` | Cargar y validar un proyecto. |
 | `runSuite` | Ejecutar un run del benchmark y devolver un `RunResult`; soporta filtros, callbacks de progreso y hooks por trial. |
 | `summarizeResults`, `passAtK`, `computePassAtK` | Métricas y el estimador insesgado de pass@k. |
+| `summarizeCost`, `trialCost` | Modelo explícito de costos: costo informado vs estimado, disponibilidad y cobertura, sin tratar lo desconocido como cero. |
 | `createSandbox`, `restoreBaselinePaths`, `getDiffStats`, `commitBaseline` | Primitivas del ciclo de vida del sandbox. |
 | `verifyTasks` | Verificar cada tarea en un sandbox: setup, parche dorado y checks. |
 | `compareRuns`, `formatComparison` | Comparar dos `RunResult` y renderizar la comparación. |
 | `buildRunManifest`, `applyReportedAgentMetadata` | Construir el manifiesto redactado y con huellas del run y fusionar la metadata del modelo informada por el proveedor. |
 | `saveRun`, `loadRun`, `listRuns`, `getLatestRun`, `runDir`, `writeFileAtomic`, `isSafeRunId` | Almacenamiento de runs. |
 | `renderReport` | Construir el reporte HTML autocontenido. |
-| `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable` | Renderizado de consola. |
+| `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable`, `formatCostValue`, `formatCostCoverage` | Renderizado de consola. |
 | `createAdapter`, `executeTool`, `resolveInside`, `FILE_TOOL_DEFINITIONS`, `TOOL_NAMES` | Fábrica de adaptadores y herramientas de archivos incorporadas. |
 | `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, … | Esquemas Zod para configuración y tareas. |
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI y scaffolding. |
 
-Tipos: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
+Tipos: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `CostSummary`, `CostCoverage`, `CostSource`, `RunComparison`, `CompareMetrics`, `AgentSideMetrics`, `SuiteCompatibility`, `TaskDefinitionChange`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
 
 ---
 
@@ -734,7 +739,7 @@ examples/real-world/  Benchmark de tres tareas sobre dos repositorios públicos
 tsconfig.test.json    Verifica los tipos de la suite de tests (lo usa `npm run typecheck`)
 ```
 
-La suite de tests cubre las herramientas de archivos y los escapes de rutas (incluidos escapes por symlinks), los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`, metadata del modelo informada), la validación de configuración y tareas, pass@k, la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` (incluida la restauración por lotes), los tiempos por fase, el orden diff-antes-que-checks, el renderizado de progreso en vivo, `--quiet`, los runs viejos sin timings, la verificación de tareas, la comparación de runs, el manifiesto del run y las huellas de reproducibilidad (working trees sucios, archivos untracked, parches dorados, lockfiles, cambios de agente y redacción de secretos), y el flujo completo de la CLI (`init → validate → run → runs → compare → report`).
+La suite de tests cubre las herramientas de archivos y los escapes de rutas (incluidos escapes por symlinks), los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`, metadata del modelo informada), la validación de configuración y tareas, pass@k, el modelo explícito de costos (costos informados, estimados, cero real y ausentes con cobertura), la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` (incluida la restauración por lotes), los tiempos por fase, el orden diff-antes-que-checks, el renderizado de progreso en vivo, `--quiet`, los runs viejos sin timings, la verificación de tareas, la comparación compatible de suites (suites iguales, tareas agregadas/eliminadas/modificadas, suites incompatibles y el flag de override de la compuerta), el manifiesto del run y las huellas de reproducibilidad (working trees sucios, archivos untracked, parches dorados, lockfiles, cambios de agente y redacción de secretos), y el flujo completo de la CLI (`init → validate → run → runs → compare → report`).
 
 Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) para guías más profundas (en inglés):
 
@@ -752,7 +757,7 @@ Alcance actual (v0.2):
 
 - Adaptadores: `oracle`, `noop`, `command`, `openai`. Los adaptadores personalizados son posibles a través de la API programática (`AgentAdapter`), pero todavía no se cargan automáticamente desde la configuración.
 - El adaptador `openai` es un loop mínimo de agente con herramientas de archivos (cuatro herramientas, sin shell), no un agente de programación completo con terminal; para agentes con terminal usá `command`.
-- El costo solo se calcula cuando `pricing` está configurado; los conteos de tokens vienen del campo `usage` del proveedor.
+- El costo solo se calcula cuando `pricing` está configurado (marcado como estimado); los conteos de tokens vienen del campo `usage` del proveedor. Los adaptadores que no informan costo (como `command`) muestran costo desconocido con cobertura `0/N` en vez de `$0`.
 - La creación del sandbox copia el árbol del repositorio; los repositorios muy grandes pagan ese costo en cada trial. `sandbox.exclude` y `linkNodeModules` lo mantienen manejable.
 - Los parches del diff se truncan a 24 KiB / 400 líneas por archivo para que los reportes se puedan compartir; los archivos binarios conservan solo las estadísticas.
 - `compare` trabaja con runs guardados en `runsDir`; no descarga baselines remotos.

@@ -25,9 +25,9 @@ import { ProgressRenderer, trialKey } from "./report/progress.js";
 import { scaffoldProject } from "./scaffold.js";
 import { EvalForgeError } from "./utils/errors.js";
 import {
+    formatCostValue,
     formatDuration,
     formatPercent,
-    formatUsd,
     formatUtc,
 } from "./utils/format.js";
 import { log } from "./utils/logger.js";
@@ -401,7 +401,7 @@ export function buildProgram(): Command {
                 String(item.totalTrials),
                 `${item.passedTrials}/${item.totalTrials} (${formatPercent(item.passRate)})`,
                 formatDuration(item.durationMs),
-                item.totalCostUsd > 0 ? formatUsd(item.totalCostUsd) : "-",
+                formatCostValue(item),
             ]);
             log.info(
                 renderTable(
@@ -434,11 +434,21 @@ export function buildProgram(): Command {
             "exit with code 1 when a task regresses or the overall pass rate drops",
             false,
         )
+        .option(
+            "--allow-incompatible-suites",
+            "force comparison across changed suites; gates only on compatible common tasks",
+            false,
+        )
         .action(
             async (
                 baseId: string,
                 candidateId: string | undefined,
-                options: { config?: string; json: boolean; failOnRegression: boolean },
+                options: {
+                    config?: string;
+                    json: boolean;
+                    failOnRegression: boolean;
+                    allowIncompatibleSuites: boolean;
+                },
             ) => {
                 const cwd = process.cwd();
                 const project = await loadProject(resolveConfigPath(cwd, options.config));
@@ -464,18 +474,22 @@ export function buildProgram(): Command {
                     log.info(formatComparison(comparison));
                 }
 
-                if (
-                    options.failOnRegression &&
-                    (comparison.regressions.length > 0 || comparison.deltaPassRate < 0)
-                ) {
-                    const details =
-                        comparison.regressions.length > 0
-                            ? comparison.regressions
-                                  .map((row) => `${row.agent} · ${row.taskId}`)
-                                  .join(", ")
-                            : `overall pass rate ${formatPercent(comparison.base.passRate)} → ${formatPercent(comparison.candidate.passRate)}`;
-                    log.error(`Regression gate failed: ${details}`);
-                    process.exitCode = 1;
+                if (options.failOnRegression) {
+                    let failure: string | null = null;
+                    if (comparison.benchmarkChanged && !options.allowIncompatibleSuites) {
+                        failure =
+                            "benchmark changed; refusing to gate across incompatible suites (run compare without --fail-on-regression for an informational diff, or pass --allow-incompatible-suites to gate only on comparable tasks)";
+                    } else if (comparison.regressions.length > 0) {
+                        failure = comparison.regressions
+                            .map((row) => `${row.agent} · ${row.taskId}`)
+                            .join(", ");
+                    } else if (!comparison.benchmarkChanged && comparison.deltaPassRate < 0) {
+                        failure = `overall pass rate ${formatPercent(comparison.base.passRate)} → ${formatPercent(comparison.candidate.passRate)}`;
+                    }
+                    if (failure) {
+                        log.error(`Regression gate failed: ${failure}`);
+                        process.exitCode = 1;
+                    }
                 }
             },
         );

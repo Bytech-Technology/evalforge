@@ -11,38 +11,73 @@ evalforge compare <base> [candidate]
 ```
 
 `candidate` defaults to the latest saved run. Both arguments are run ids (`latest` is accepted for
-the candidate). The command prints an overall delta, a per-agent table and the tasks that regressed,
+the candidate). Before computing deltas the command compares the `suiteFingerprint` of both runs, so
+a benchmark that changed is flagged instead of silently producing a misleading comparison. It then
+prints an overall delta, a per-agent table with cost coverage, and the tasks that regressed,
 improved, were added or were removed.
 
 ```text
 Compare 20261218-031634-bedb → 20261218-041522-7ac1
-Overall  66.7% (2/3) → 75.0% (3/4)  +8.3 pts  ·  duration 5.0s → 4.0s (-1.0s)  ·  cost $0.03 → $0.03 (-$0.0040)
+Overall  66.7% (2/3) → 75.0% (3/4)  +8.3 pts  ·  duration 5.0s → 4.0s (-1.0s)  ·  cost $0.04 (3/3) → $0.03 (4/4) (-$0.0040)
 
-Agent       Base pass  Candidate pass     Δ pass  Avg agent time  Δ agent time    Δ cost
--------  ------------  --------------  ---------  --------------  ------------  --------
-agent-a   50.0% (1/2)    100.0% (2/2)  +50.0 pts     1.5s → 1.0s        -500ms  -$0.0050
-agent-b  100.0% (1/1)     50.0% (1/2)  -50.0 pts   500ms → 500ms           0ms  +$0.0010
+Agent       Base pass  Candidate pass     Δ pass  Avg agent time  Δ agent time    Δ cost  Cost coverage
+-------  ------------  --------------  ---------  --------------  ------------  --------  -------------
+agent-a   50.0% (1/2)    100.0% (2/2)  +50.0 pts     1.5s → 1.0s        -500ms  -$0.0050      2/2 → 2/2
+agent-b  100.0% (1/1)     50.0% (1/2)  -50.0 pts   500ms → 500ms           0ms  +$0.0010      1/1 → 2/2
 
 Regressions
   agent-b · task-1: 100.0% (1/1) → 0.0% (0/1)
 Improvements
   agent-a · task-2: 0.0% (0/1) → 100.0% (1/1)
-Added: agent-b · task-3
+Added: agent-b · task-2
 ```
 
 Details:
 
-- **Overall pass rate** is `passed trials / total trials` across both runs, so comparing runs with
+- **Suite compatibility** is checked first. `suiteFingerprint` (see below) covers the effective
+  repository content, base revision, dirty state, resolved task definitions and suite config.
+  `suiteCompatibility` is:
+  - `match` — both runs have the same `suiteFingerprint`; deltas are directly comparable.
+  - `mismatch` — both runs have fingerprints and they differ. `benchmarkChanged` is `true` and the
+    output starts with a **Benchmark changed** warning showing the short base and candidate suite
+    fingerprints. The overall row is labelled `Overall (not comparable)`.
+  - `unknown` — at least one run was saved before v0.3 and has no `suiteFingerprint`. The output shows
+    **Suite compatibility unverified** and still detects task-definition changes when manifests are
+    available.
+- **Task changes.** `taskChanges` lists tasks added to, removed from or modified in the candidate
+  suite, with the changed fields for modified definitions (`prompt`, `checks`, `setup`, `repo`,
+  `repoRevision`, `goldenPatch`, `protect`, `tags`, `timeoutSec`, …). The text output lists them
+  under `Task changes`. When `benchmarkChanged` is `true`, per-task comparison is restricted to
+  tasks that exist unmodified in both runs: added, removed and modified tasks are never counted as
+  regressions or improvements.
+- **Overall pass rate** is `passed trials / total trials` across each run, so comparing runs with
   different agents or task filters changes the denominator. Keep the filters identical when the
-  number has to be comparable.
+  number has to be comparable. When `benchmarkChanged` is `true`, read this delta as informational
+  only.
 - **Avg agent time** uses `timings.agentMs`, so harness overhead (sandbox copy, setup, checks) is not
   attributed to the model. Runs saved before v0.2 show `—` for this column.
 - **Per-task statuses** are computed per `agent × task`: `improved`, `regressed`, `same`, `added`
   (only in the candidate) or `removed` (only in the base).
-- `--json` prints the full `RunComparison` object (base/candidate metrics, every agent row and every
-  task row) for dashboards or custom gates.
-- `--fail-on-regression` exits with code `1` when any task regressed **or** the overall pass rate
-  dropped. Use it in CI to stop a change that makes the suite worse.
+- **Costs** use an explicit model so unknown cost is never confused with zero. Each run, agent and
+  compared side exposes `costAvailable`, `costCoverage` (`{ withCost, total, rate }`),
+  `reportedCost` and `estimatedCost`; `totalCostUsd` is `reportedCost + estimatedCost` over trials
+  that actually have cost, or `null` when no trial has cost. `reportedCost` sums values supplied by
+  an adapter or provider, `estimatedCost` sums values EvalForge computes from token usage and
+  configured `pricing`, and a real `costUsd: 0` is available cost (`$0.00`), not unknown. Console,
+  JSON and HTML render unknown cost as `— (0/N)` and show coverage `N/M` trials with cost next to
+  each total; a partial ratio means the total covers only those trials. `deltaCostUsd` is `null`
+  when either side has no cost data. Runs saved before `costSource` existed treat a numeric
+  `costUsd` as reported cost, so older OpenAI runs that estimated cost are counted as reported.
+- `--json` prints the full `RunComparison` object (compatibility metadata, fingerprints, task changes,
+  base/candidate metrics with cost coverage, every agent row and every task row) for dashboards or
+  custom gates.
+- `--fail-on-regression` exits with code `1` when any comparable task regressed **or** (only when
+  the suite is compatible) the overall pass rate dropped. Use it in CI to stop a change that makes
+  the suite worse. If the benchmark changed (`benchmarkChanged: true`) and no override is passed,
+  the gate refuses to run and exits `1` with an explanatory error instead of declaring regressions
+  across incompatible suites. Pass `--allow-incompatible-suites` to force an informational
+  comparison: with that flag the gate only evaluates comparable (common, unmodified) tasks and
+  ignores the overall pass-rate delta.
 
 ## Verifying tasks with `validate --verify`
 
@@ -183,7 +218,9 @@ transcripts and check output are escaped like any other dynamic value.
 Runs saved before v0.3 still load: v0.2 runs (`schemaVersion: 2`) have `configHash`, `config` and
 `tasks` but no fingerprints, and v0.1 runs (`schemaVersion: 1`) have no manifest at all. Reports omit
 or show `—` for missing data; `runs --json` returns `null` for absent fingerprints and the `runs`
-table prints `-`.
+table prints `-`. `compare` marks fingerprint-less runs as `suiteCompatibility: "unknown"`: it still
+lists task additions and removals when task definitions are available, and `benchmarkChanged`
+becomes `true` only when those definitions actually changed.
 
 ## A CI gate with a stored baseline
 
@@ -214,15 +251,26 @@ jobs:
 ```
 
 Keep the baseline in `.evalforge/runs/` (or copy a saved `run.json` into that layout) and update it
-deliberately when the task set or the expected agent changes. For custom thresholds, use the
-programmatic API instead of the CLI gate:
+deliberately when the task set or the expected agent changes. If a task definition, repository
+content or suite config changes, the fingerprint mismatch makes `--fail-on-regression` exit `1` by
+design: refresh the baseline, or run `compare` without the gate for an informational diff, or pass
+`--allow-incompatible-suites` to gate only on tasks that are common and unmodified. For custom
+thresholds, use the programmatic API instead of the CLI gate:
 
 ```ts
 import { compareRuns } from "evalforge-cli";
 
 const comparison = compareRuns(baseRun, candidateRun);
+if (comparison.benchmarkChanged && comparison.suiteCompatibility !== "match") {
+    console.error("Benchmark changed:", comparison.taskChanges);
+    process.exit(1);
+}
 if (comparison.deltaPassRate < -0.05 || comparison.regressions.length > 0) {
     console.error("Benchmark regressed:", comparison.regressions);
+    process.exit(1);
+}
+if (comparison.deltaCostUsd !== null && comparison.deltaCostUsd > 0.5) {
+    console.error("Cost increased by", comparison.deltaCostUsd);
     process.exit(1);
 }
 ```

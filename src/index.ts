@@ -32,6 +32,7 @@ export {
 } from "./config/schema.js";
 export { runSuite, type RunSuiteOptions, type RunnerEvent } from "./core/runner.js";
 export { computePassAtK, passAtK, summarizeResults } from "./core/stats.js";
+export { summarizeCost, trialCost, type TrialCost } from "./core/cost.js";
 export {
     commitBaseline,
     createSandbox,
@@ -50,7 +51,9 @@ export {
     type AgentSideMetrics,
     type CompareMetrics,
     type RunComparison,
+    type SuiteCompatibility,
     type TaskCompareRow,
+    type TaskDefinitionChange,
 } from "./core/compare.js";
 export {
     applyReportedAgentMetadata,
@@ -70,6 +73,8 @@ export {
 } from "./core/storage.js";
 export type {
     AgentSummary,
+    CostCoverage,
+    CostSummary,
     RunManifest,
     RunManifestAgentInfo,
     RunManifestEnvironment,
@@ -93,6 +98,7 @@ export type {
     AgentAdapter,
     AgentOutcome,
     AgentRunContext,
+    CostSource,
     TokenUsage,
 } from "./adapters/index.js";
 export { renderReport } from "./report/html.js";
@@ -105,4 +111,12 @@ export {
 } from "./report/console.js";
 export { sampleProjectFiles, scaffoldProject, type ScaffoldFile } from "./scaffold.js";
 export { EvalForgeError } from "./utils/errors.js";
-export { formatDuration, formatPercent, formatTokens, formatUsd, formatUtc } from "./utils/format.js";
+export {
+    formatCostCoverage,
+    formatCostValue,
+    formatDuration,
+    formatPercent,
+    formatTokens,
+    formatUsd,
+    formatUtc,
+} from "./utils/format.js";

@@ -1,5 +1,7 @@
-import type { AgentSummary, RunResult, TrialResult } from "../core/types.js";
+import { summarizeCost, trialCost } from "../core/cost.js";
+import type { AgentSummary, CostSummary, RunResult, TrialResult } from "../core/types.js";
 import {
+    formatCostCoverage,
     formatDuration,
     formatPercent,
     formatTokens,
@@ -22,11 +24,10 @@ interface AgentRollup {
     passed: number;
     trials: number;
     errors: number;
-    hasCost: boolean;
+    cost: CostSummary;
     hasTokens: boolean;
     inputTokens: number;
     outputTokens: number;
-    totalCostUsd: number;
     avgDurationMs: number;
     avgAgentDurationMs: number | null;
     perTask: Map<string, { passed: number; total: number }>;
@@ -35,13 +36,13 @@ interface AgentRollup {
 
 function emptySummary(agent: string): AgentSummary {
     return {
+        ...summarizeCost([]),
         agent,
         trials: 0,
         passed: 0,
         passRate: 0,
         avgDurationMs: 0,
         totalDurationMs: 0,
-        totalCostUsd: 0,
         inputTokens: 0,
         outputTokens: 0,
         errors: 0,
@@ -64,11 +65,9 @@ function buildRollups(run: RunResult): AgentRollup[] {
         const perTask = new Map<string, { passed: number; total: number }>();
         let passed = 0;
         let errors = 0;
-        let hasCost = false;
         let hasTokens = false;
         let inputTokens = 0;
         let outputTokens = 0;
-        let totalCostUsd = 0;
         let totalDurationMs = 0;
         let timedTrials = 0;
         let agentDurationTotalMs = 0;
@@ -85,10 +84,6 @@ function buildRollups(run: RunResult): AgentRollup[] {
             if (trial.timings) {
                 timedTrials += 1;
                 agentDurationTotalMs += trial.timings.agentMs;
-            }
-            if (trial.agentOutcome?.costUsd !== undefined) {
-                hasCost = true;
-                totalCostUsd += trial.agentOutcome.costUsd;
             }
             if (trial.agentOutcome?.tokens !== undefined) {
                 hasTokens = true;
@@ -112,11 +107,10 @@ function buildRollups(run: RunResult): AgentRollup[] {
             passed,
             trials: results.length,
             errors,
-            hasCost,
+            cost: summarizeCost(results),
             hasTokens,
             inputTokens,
             outputTokens,
-            totalCostUsd,
             avgDurationMs: results.length > 0 ? totalDurationMs / results.length : 0,
             avgAgentDurationMs: timedTrials > 0 ? agentDurationTotalMs / timedTrials : null,
             perTask,
@@ -152,7 +146,7 @@ function leaderboard(run: RunResult, rollups: AgentRollup[]): string {
         { label: "Agent time", align: "right" },
         { label: "Total time", align: "right" },
         { label: "Tokens in / out", align: "right" },
-        { label: "Est. cost", align: "right" },
+        { label: "Cost", align: "right" },
     ];
 
     const head = columns
@@ -184,7 +178,10 @@ function leaderboard(run: RunResult, rollups: AgentRollup[]): string {
             const tokens = rollup.hasTokens
                 ? `${formatTokens(rollup.inputTokens)} / ${formatTokens(rollup.outputTokens)}`
                 : "—";
-            const cost = rollup.hasCost ? formatUsd(rollup.totalCostUsd) : "—";
+            const coverage = formatCostCoverage(rollup.cost);
+            const cost = rollup.cost.costAvailable && rollup.cost.totalCostUsd !== null
+                ? `${formatUsd(rollup.cost.totalCostUsd)} <span class="muted">(${coverage})</span>`
+                : `— <span class="muted">(${coverage})</span>`;
             return `
             <tr>
               <td class="first agent-cell"><span class="rank">${index + 1}</span><span class="agent-name">${escapeHtml(rollup.agent)}</span></td>
@@ -211,7 +208,7 @@ function leaderboard(run: RunResult, rollups: AgentRollup[]): string {
         <tbody>${rows}</tbody>
       </table>
     </div>
-    <p class="table-note">Ranked by pass rate, then passed trials, then average trial time. <strong>Agent time</strong> is the time spent inside the agent adapter; <strong>total time</strong> also includes sandbox creation, setup, protected-path restore, diff and checks. Estimated cost only appears when the adapter reports token usage and the agent has pricing configured.</p>`;
+    <p class="table-note">Ranked by pass rate, then passed trials, then average trial time. <strong>Agent time</strong> is the time spent inside the agent adapter; <strong>total time</strong> also includes sandbox creation, setup, protected-path restore, diff and checks. Cost shows the sum of costs reported or estimated from configured pricing, with <strong>coverage</strong> as trials with cost / total trials: <code>—</code> means unknown, <code>$0.00</code> is a reported zero, and a partial ratio means the total covers only the trials that have cost.</p>`;
 }
 
 function passAtKSection(rollups: AgentRollup[]): string {
@@ -613,8 +610,11 @@ function trialBlock(trial: TrialResult): string {
             `${formatTokens(outcome.tokens.inputTokens)} in / ${formatTokens(outcome.tokens.outputTokens)} out`,
         );
     }
-    if (outcome?.costUsd !== undefined) {
-        meta.push(formatUsd(outcome.costUsd));
+    const trialCostValue = trialCost(trial);
+    if (trialCostValue) {
+        meta.push(
+            `${formatUsd(trialCostValue.amount)}${trialCostValue.source === "estimated" ? " est." : ""}`,
+        );
     }
 
     const failedChecks = trial.checks.filter((check) => !check.passed).length;
@@ -1139,11 +1139,8 @@ export function renderReport(run: RunResult): string {
     const totalTrials = run.summary?.totalTrials ?? run.results.length;
     const passedTrials = run.summary?.passedTrials ?? run.results.filter((trial) => trial.passed).length;
     const passRate = run.summary?.passRate ?? (totalTrials > 0 ? passedTrials / totalTrials : 0);
-    const totalCost = run.results.reduce(
-        (sum, trial) => sum + (trial.agentOutcome?.costUsd ?? 0),
-        0,
-    );
-    const hasAnyCost = run.results.some((trial) => trial.agentOutcome?.costUsd !== undefined);
+    const cost = summarizeCost(run.results);
+    const costCoverage = formatCostCoverage(cost);
     const inputTokens = run.results.reduce(
         (sum, trial) => sum + (trial.agentOutcome?.tokens?.inputTokens ?? 0),
         0,
@@ -1172,9 +1169,9 @@ export function renderReport(run: RunResult): string {
         ),
         statCard("Duration", formatDuration(run.durationMs), `${run.concurrency}× concurrency`),
         statCard(
-            "Est. cost",
-            hasAnyCost ? formatUsd(totalCost) : "—",
-            hasAnyCost ? "sum of reported usage" : "no pricing reported",
+            "Cost",
+            cost.costAvailable && cost.totalCostUsd !== null ? formatUsd(cost.totalCostUsd) : "—",
+            `${costCoverage} trials with cost`,
         ),
         statCard(
             "Tokens",

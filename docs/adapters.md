@@ -10,7 +10,10 @@ interface AgentOutcome {
     transcript: string;
     error?: string;
     tokens?: { inputTokens: number; outputTokens: number };
+    /** USD cost for this trial, or omitted when unknown. `0` is a real zero, not unknown. */
     costUsd?: number;
+    /** `estimated` when EvalForge derived it from usage and pricing; `reported` or omitted otherwise. */
+    costSource?: "reported" | "estimated";
 }
 ```
 
@@ -214,7 +217,7 @@ These checks protect the host from a confused model, not from a malicious local 
 ### Tokens, cost and transcripts
 
 - `tokens.inputTokens` / `tokens.outputTokens` are sums of `usage.prompt_tokens` / `usage.completion_tokens` over all requests in the trial. If the provider omits `usage`, the counters stay at zero.
-- When `pricing` is set, `costUsd = inputTokens / 1e6 * inputPerMillion + outputTokens / 1e6 * outputPerMillion`. Pricing is per million tokens in USD and entirely under your control — check your provider's current prices. Without `pricing` the cost column shows `—`.
+- When `pricing` is set, `costUsd = inputTokens / 1e6 * inputPerMillion + outputTokens / 1e6 * outputPerMillion` and `costSource` is `estimated` (counted in `estimatedCost`). Pricing is per million tokens in USD and entirely under your control — check your provider's current prices. Without `pricing`, cost stays unknown (`null` totals, `— (0/N)` in cost columns) instead of `$0`; adapters that emit a numeric `costUsd` themselves are counted as `reportedCost` (including a real zero).
 - The transcript is compact and auditable: one `[step N] ...` line per assistant message and tool call (`tool write_file src/text.js (1234 chars) -> ok`), plus `[final] ...`. It is not the raw API traffic; the HTML report and `run.json` store the full transcript and check output.
 
 ### Limitations of the `openai` adapter

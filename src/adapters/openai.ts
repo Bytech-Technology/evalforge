@@ -127,7 +127,7 @@ export function createOpenAiAdapter(name: string, config: OpenAiAgentConfig): Ag
                     durationMs: Date.now() - startedAt,
                     exitCode: extra.exitCode,
                     tokens: { inputTokens, outputTokens },
-                    ...(costUsd !== undefined ? { costUsd } : {}),
+                    ...(costUsd !== undefined ? { costUsd, costSource: "estimated" as const } : {}),
                     ...(reportedModel !== undefined ? { model: reportedModel } : {}),
                     ...(modelFingerprint !== undefined ? { modelFingerprint } : {}),
                     transcript: transcript.join("\n"),

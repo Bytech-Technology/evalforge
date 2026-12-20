@@ -1,21 +1,20 @@
-import type { RunResult, TrialResult } from "./types.js";
+import { summarizeCost } from "./cost.js";
+import type { CostSummary, RunManifestTask, RunResult, TrialResult } from "./types.js";
 
-export interface CompareMetrics {
+export interface CompareMetrics extends CostSummary {
     totalTrials: number;
     passedTrials: number;
     passRate: number;
     durationMs: number;
-    totalCostUsd: number;
     avgAgentDurationMs: number | null;
 }
 
-export interface AgentSideMetrics {
+export interface AgentSideMetrics extends CostSummary {
     trials: number;
     passed: number;
     passRate: number;
     avgDurationMs: number;
     avgAgentDurationMs: number | null;
-    costUsd: number;
 }
 
 export interface AgentCompareRow {
@@ -36,23 +35,70 @@ export interface TaskCompareRow {
     status: "improved" | "regressed" | "same" | "added" | "removed";
 }
 
+export type SuiteCompatibility = "match" | "mismatch" | "unknown";
+
+export interface TaskDefinitionChange {
+    taskId: string;
+    name: string;
+    status: "added" | "removed" | "modified";
+    /** For modified tasks: semantic task fields that differ between the two definitions. */
+    changedFields?: string[];
+}
+
 export interface RunComparison {
     baseId: string;
     candidateId: string;
     baseVersion: string;
     candidateVersion: string;
+    /** Suite fingerprint recorded by each run (v0.3+); null for legacy runs. */
+    baseSuiteFingerprint: string | null;
+    candidateSuiteFingerprint: string | null;
+    /**
+     * `match`: both runs have the same suiteFingerprint. `mismatch`: both have fingerprints and
+     * they differ. `unknown`: at least one run predates fingerprints, so compatibility cannot be
+     * proven.
+     */
+    suiteCompatibility: SuiteCompatibility;
+    /**
+     * True when the evaluated suite changed: differing suite fingerprints, or added, removed or
+     * modified task definitions. When true, overall deltas are informational only and per-task
+     * rows cover just common, unmodified tasks.
+     */
+    benchmarkChanged: boolean;
     base: CompareMetrics;
     candidate: CompareMetrics;
     deltaPassRate: number;
     deltaDurationMs: number;
-    deltaCostUsd: number;
+    deltaCostUsd: number | null;
     agents: AgentCompareRow[];
     tasks: TaskCompareRow[];
+    taskChanges: TaskDefinitionChange[];
     regressions: TaskCompareRow[];
     improvements: TaskCompareRow[];
 }
 
 const EPSILON = 1e-9;
+
+const TASK_COMPARED_FIELDS = [
+    "name",
+    "description",
+    "source",
+    "repo",
+    "repoRevision",
+    "goldenPatch",
+    "prompt",
+    "setup",
+    "checks",
+    "protect",
+    "tags",
+    "timeoutSec",
+] as const;
+
+interface TaskSnapshot {
+    id: string;
+    name: string;
+    definition: RunManifestTask | null;
+}
 
 function round4(value: number): number {
     return Math.round(value * 10_000) / 10_000;
@@ -62,16 +108,12 @@ function sideMetrics(run: RunResult): CompareMetrics {
     const total = run.results.length;
     const passed = run.results.filter((trial) => trial.passed).length;
     const timed = run.results.filter((trial) => trial.timings !== undefined);
-    const totalCostUsd = run.results.reduce(
-        (sum, trial) => sum + (trial.agentOutcome?.costUsd ?? 0),
-        0,
-    );
     return {
+        ...summarizeCost(run.results),
         totalTrials: total,
         passedTrials: passed,
         passRate: total > 0 ? passed / total : 0,
         durationMs: run.durationMs,
-        totalCostUsd,
         avgAgentDurationMs:
             timed.length > 0
                 ? timed.reduce((sum, trial) => sum + (trial.timings?.agentMs ?? 0), 0) /
@@ -85,6 +127,7 @@ function agentSide(trials: TrialResult[]): AgentSideMetrics {
     const passed = trials.filter((trial) => trial.passed).length;
     const timed = trials.filter((trial) => trial.timings !== undefined);
     return {
+        ...summarizeCost(trials),
         trials: total,
         passed,
         passRate: total > 0 ? passed / total : 0,
@@ -97,14 +140,142 @@ function agentSide(trials: TrialResult[]): AgentSideMetrics {
                 ? timed.reduce((sum, trial) => sum + (trial.timings?.agentMs ?? 0), 0) /
                   timed.length
                 : null,
-        costUsd: trials.reduce((sum, trial) => sum + (trial.agentOutcome?.costUsd ?? 0), 0),
     };
 }
 
-/** Compara dos runs guardados: métricas globales, por agente y por agente+tarea. */
+function taskSnapshots(run: RunResult): Map<string, TaskSnapshot> {
+    const snapshots = new Map<string, TaskSnapshot>();
+    for (const task of run.tasks ?? []) {
+        snapshots.set(task.id, { id: task.id, name: task.name, definition: null });
+    }
+    for (const trial of run.results) {
+        if (!snapshots.has(trial.taskId)) {
+            snapshots.set(trial.taskId, {
+                id: trial.taskId,
+                name: trial.taskName || trial.taskId,
+                definition: null,
+            });
+        }
+    }
+    for (const task of run.manifest?.tasks ?? []) {
+        snapshots.set(task.id, { id: task.id, name: task.name, definition: task });
+    }
+    return snapshots;
+}
+
+function taskFieldValue(task: RunManifestTask, field: (typeof TASK_COMPARED_FIELDS)[number]): unknown {
+    switch (field) {
+        case "description":
+            return task.description ?? "";
+        case "source":
+            return task.source ?? "";
+        case "goldenPatch":
+            return task.goldenPatch ?? null;
+        case "setup":
+            return task.setup ?? [];
+        case "checks":
+            return (task.checks ?? []).map((check) => ({
+                name: check.name,
+                command: check.command,
+                timeoutSec: check.timeoutSec ?? null,
+            }));
+        case "protect":
+            return task.protect ?? [];
+        case "tags":
+            return task.tags ?? [];
+        case "timeoutSec":
+            return task.timeoutSec ?? null;
+        default:
+            return task[field] ?? null;
+    }
+}
+
+function changedTaskFields(base: RunManifestTask, candidate: RunManifestTask): string[] {
+    const changed: string[] = [];
+    for (const field of TASK_COMPARED_FIELDS) {
+        if (JSON.stringify(taskFieldValue(base, field)) !== JSON.stringify(taskFieldValue(candidate, field))) {
+            changed.push(field);
+        }
+    }
+    // v0.2 manifests do not record goldenPatchHash; only compare it when both runs have it.
+    if (
+        base.goldenPatchHash !== undefined &&
+        candidate.goldenPatchHash !== undefined &&
+        base.goldenPatchHash !== candidate.goldenPatchHash
+    ) {
+        changed.push("goldenPatchHash");
+    }
+    return changed;
+}
+
+function suiteFingerprintOf(run: RunResult): string | null {
+    const value = run.manifest?.suiteFingerprint;
+    return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function diffTaskDefinitions(
+    base: Map<string, TaskSnapshot>,
+    candidate: Map<string, TaskSnapshot>,
+): TaskDefinitionChange[] {
+    const changes: TaskDefinitionChange[] = [];
+    const ids = [...new Set([...base.keys(), ...candidate.keys()])].sort((a, b) => a.localeCompare(b));
+    for (const id of ids) {
+        const left = base.get(id);
+        const right = candidate.get(id);
+        if (!left && right) {
+            changes.push({ taskId: id, name: right.name, status: "added" });
+            continue;
+        }
+        if (left && !right) {
+            changes.push({ taskId: id, name: left.name, status: "removed" });
+            continue;
+        }
+        if (left?.definition && right?.definition) {
+            const changedFields = changedTaskFields(left.definition, right.definition);
+            if (changedFields.length > 0) {
+                changes.push({
+                    taskId: id,
+                    name: right.name,
+                    status: "modified",
+                    changedFields,
+                });
+            }
+        }
+    }
+    return changes;
+}
+
+/**
+ * Compara dos runs guardados: métricas globales, por agente y por agente+tarea.
+ * Verifica la compatibilidad de la suite (suiteFingerprint) antes de comparar y no suma costos
+ * desconocidos como cero.
+ */
 export function compareRuns(base: RunResult, candidate: RunResult): RunComparison {
     const baseMetrics = sideMetrics(base);
     const candidateMetrics = sideMetrics(candidate);
+
+    const baseFingerprint = suiteFingerprintOf(base);
+    const candidateFingerprint = suiteFingerprintOf(candidate);
+    const suiteCompatibility: SuiteCompatibility =
+        baseFingerprint && candidateFingerprint
+            ? baseFingerprint === candidateFingerprint
+                ? "match"
+                : "mismatch"
+            : "unknown";
+
+    const baseTaskSnapshots = taskSnapshots(base);
+    const candidateTaskSnapshots = taskSnapshots(candidate);
+    const taskChanges = diffTaskDefinitions(baseTaskSnapshots, candidateTaskSnapshots);
+    const benchmarkChanged = suiteCompatibility === "mismatch" || taskChanges.length > 0;
+    const modifiedTaskIds = new Set(
+        taskChanges.filter((change) => change.status === "modified").map((change) => change.taskId),
+    );
+    const commonTaskIds = new Set(
+        [...baseTaskSnapshots.keys()].filter((id) => candidateTaskSnapshots.has(id)),
+    );
+    const comparableTaskIds = benchmarkChanged
+        ? new Set([...commonTaskIds].filter((id) => !modifiedTaskIds.has(id)))
+        : commonTaskIds;
 
     const agentNames = [
         ...new Set([
@@ -147,7 +318,10 @@ export function compareRuns(base: RunResult, candidate: RunResult): RunCompariso
     };
     const baseTasks = bucket(base);
     const candidateTasks = bucket(candidate);
-    const keys = [...new Set([...baseTasks.keys(), ...candidateTasks.keys()])];
+    const keys = [...new Set([...baseTasks.keys(), ...candidateTasks.keys()])].filter((key) => {
+        const taskId = candidateTasks.get(key)?.taskId ?? baseTasks.get(key)!.taskId;
+        return comparableTaskIds.has(taskId);
+    });
     const tasks: TaskCompareRow[] = keys
         .map((key) => {
             const left = baseTasks.get(key);
@@ -186,18 +360,28 @@ export function compareRuns(base: RunResult, candidate: RunResult): RunCompariso
         })
         .sort((a, b) => a.agent.localeCompare(b.agent) || a.taskId.localeCompare(b.taskId));
 
+    const deltaCostUsd =
+        baseMetrics.totalCostUsd !== null && candidateMetrics.totalCostUsd !== null
+            ? candidateMetrics.totalCostUsd - baseMetrics.totalCostUsd
+            : null;
+
     return {
         baseId: base.id,
         candidateId: candidate.id,
         baseVersion: base.evalforgeVersion,
         candidateVersion: candidate.evalforgeVersion,
+        baseSuiteFingerprint: baseFingerprint,
+        candidateSuiteFingerprint: candidateFingerprint,
+        suiteCompatibility,
+        benchmarkChanged,
         base: baseMetrics,
         candidate: candidateMetrics,
         deltaPassRate: round4(candidateMetrics.passRate - baseMetrics.passRate),
         deltaDurationMs: candidateMetrics.durationMs - baseMetrics.durationMs,
-        deltaCostUsd: candidateMetrics.totalCostUsd - baseMetrics.totalCostUsd,
+        deltaCostUsd,
         agents,
         tasks,
+        taskChanges,
         regressions: tasks.filter((task) => task.status === "regressed"),
         improvements: tasks.filter((task) => task.status === "improved"),
     };

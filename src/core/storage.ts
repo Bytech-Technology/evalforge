@@ -3,7 +3,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { EvalForgeError } from "../utils/errors.js";
-import type { RunResult } from "./types.js";
+import { summarizeCost } from "./cost.js";
+import type { CostSummary, RunResult } from "./types.js";
 
 const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 
@@ -11,7 +12,7 @@ export function isSafeRunId(runId: string): boolean {
     return RUN_ID_PATTERN.test(runId) && !runId.includes("..");
 }
 
-export interface SavedRunInfo {
+export interface SavedRunInfo extends CostSummary {
     id: string;
     startedAt: string;
     durationMs: number;
@@ -20,7 +21,6 @@ export interface SavedRunInfo {
     totalTrials: number;
     passedTrials: number;
     passRate: number;
-    totalCostUsd: number;
     trialsPerTask: number;
     /** Suite fingerprint for v0.3+ runs; null for older runs. */
     suiteFingerprint: string | null;
@@ -76,10 +76,6 @@ export async function loadRun(runsDir: string, runId: string): Promise<RunResult
 }
 
 function toInfo(run: RunResult): SavedRunInfo {
-    const totalCostUsd = run.results.reduce(
-        (sum, trial) => sum + (trial.agentOutcome?.costUsd ?? 0),
-        0,
-    );
     return {
         id: run.id,
         startedAt: run.startedAt,
@@ -89,7 +85,7 @@ function toInfo(run: RunResult): SavedRunInfo {
         totalTrials: run.summary?.totalTrials ?? run.results.length,
         passedTrials: run.summary?.passedTrials ?? 0,
         passRate: run.summary?.passRate ?? 0,
-        totalCostUsd,
+        ...summarizeCost(run.results),
         trialsPerTask: run.trialsPerTask ?? 1,
         suiteFingerprint: run.manifest?.suiteFingerprint ?? null,
         environmentFingerprint: run.manifest?.environmentFingerprint ?? null,

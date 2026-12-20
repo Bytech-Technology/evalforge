@@ -76,7 +76,7 @@ Vendor benchmarks tell you how a model scored on someone else's tasks. They don'
 | Could it have passed by cheating? | **Protected paths** (`protect:`) are restored from the baseline *before* checks run and *before* the diff is computed. Editing, deleting or adding tests cannot buy a pass — and the diff shows only the work that survived. |
 | Is it reliable or just lucky? | Run `-n 5` trials per task and compare **pass@1 … pass@k** using the unbiased estimator, not a single lucky sample. |
 | Is the benchmark itself any good? | `oracle` applies the task's golden patch (must pass); `noop` does nothing (must fail). If those two don't disagree, the task is broken, not the agent. |
-| What did it cost? | Token usage and estimated USD cost per trial and per agent, aggregated in the summary, console table and report. |
+| What did it cost? | Token usage and cost (reported or estimated) per trial and per agent with cost coverage, aggregated in the summary, console table and report. Unknown cost is `—`, never `$0`. |
 | Can I see *why* it failed? | Every trial stores per-check output, failure reason, final diff stats and the agent transcript. The HTML report is a single file with no CDN, no external assets and everything escaped. |
 
 Design principles:
@@ -129,11 +129,11 @@ PASS oracle · fix-slugify t1 · 4.2s (agent 2ms) · +2 -1
 FAIL noop · fix-slugify t1 · 3.9s (agent 0ms) · +0 -0
      reason: check "tests" failed
 
-Summary · 1/2 trials passed (50.0%) in 4.3s
-Agent   Pass rate  Passed  Avg agent / total  Tokens in / out  Cost  Errors
-------  ---------  ------  -----------------  ---------------  ----  ------
-oracle     100.0%     1/1       2ms / 4.2s                -     -       0
-noop         0.0%     0/1       0ms / 3.9s                -     -       0
+Summary · 1/2 trials passed (50.0%) in 4.3s · cost — (0/2)
+Agent   Pass rate  Passed  Avg agent / total  Tokens in / out     Cost  Errors
+------  ---------  ------  -----------------  ---------------  -------  ------
+oracle     100.0%     1/1       2ms / 4.2s                -  — (0/1)       0
+noop         0.0%     0/1       0ms / 3.9s                -  — (0/1)       0
 
 Saved run 20261218-012355-c25f to .evalforge\runs\20261218-012355-c25f
 HTML report: .evalforge\runs\20261218-012355-c25f\report.html
@@ -419,7 +419,7 @@ Any API keys or config those CLIs need are inherited from your environment. Eval
     # scripts/run-agent.mjs reads process.env.EVALFORGE_PROMPT and cwd = sandbox
 ```
 
-> The `command` adapter passes no token usage or cost information; those columns show `—` for it. Exit code 0 is trusted as "completed".
+> The `command` adapter passes no token usage or cost information; those columns show `-` and `— (0/N)` for it (unknown cost, not `$0`). Exit code 0 is trusted as "completed".
 
 ### `openai` — OpenAI-compatible chat completions with file tools
 
@@ -463,7 +463,7 @@ How the loop works:
 - Messages start with a short system prompt (work inside the repo, inspect before editing, write full file contents, keep changes minimal, don't touch `.git` or `node_modules`, finish with a summary and no tool calls) followed by the task prompt.
 - The model is offered four function tools: `list_files`, `read_file` (with optional `startLine`/`endLine`), `write_file` (full content) and `delete_file`.
 - **Tools are sandboxed to the trial workspace.** Absolute paths, `..` escapes and symlinks that leave the workspace are rejected. Writes and deletes inside `.git`, `node_modules` and `.evalforge` are refused. Tool errors are returned to the model as tool results so it can recover. `list_files` skips `.git`, `node_modules`, `.evalforge`, `dist` and `coverage`; `read_file` truncates at 60,000 characters.
-- Each API response's `usage.prompt_tokens` / `usage.completion_tokens` is summed across steps. If `pricing` is configured, `costUsd` is computed as `inputTokens / 1e6 * inputPerMillion + outputTokens / 1e6 * outputPerMillion`.
+- Each API response's `usage.prompt_tokens` / `usage.completion_tokens` is summed across steps. If `pricing` is configured, `costUsd` is computed as `inputTokens / 1e6 * inputPerMillion + outputTokens / 1e6 * outputPerMillion` and marked `costSource: "estimated"`, which feeds `estimatedCost` in summaries and comparisons. Without `pricing`, cost stays unknown (`null` totals, `— (N/M)` in reports) instead of becoming `$0`.
 - The loop finishes when the model replies without tool calls. It fails with status `error` if the model exceeds `maxSteps` without a final answer, on non-2xx responses (with the API's error message), on invalid JSON, or when no `choices[0].message` is present.
 - Timeouts are enforced across the whole trial (`AbortSignal.timeout`), not only per request.
 - The API key is read from the environment variable named by `apiKeyEnv` at run time. If it is unset, the request is sent **without** an `Authorization` header — useful for local servers, and `evalforge validate` prints a warning for it. The key is never written to config, transcripts or reports.
@@ -509,11 +509,11 @@ Exit code is `0` when the run completes, even if trials fail — EvalForge is a 
 
 ### `evalforge runs`
 
-Lists saved runs with start time (UTC), agents, number of trials, passed trials, duration and total cost. `--json` prints metadata for each run, newest first.
+Lists saved runs with start time (UTC), agents, number of trials, passed trials, duration and total cost with coverage (`N/M` trials with cost; `—` for unknown). `--json` prints metadata for each run, newest first.
 
 ### `evalforge compare <base> [candidate]`
 
-Compares two saved runs (candidate defaults to the latest) and prints overall deltas, a per-agent table and the tasks that regressed, improved, were added or removed. `--json` prints the full comparison; `--fail-on-regression` exits with code `1` when any task regressed or the overall pass rate dropped. See [Comparing runs and CI gates](#comparing-runs-and-ci-gates).
+Compares two saved runs (candidate defaults to the latest) after checking `suiteFingerprint` compatibility, and prints overall deltas, a per-agent table with cost coverage and the tasks that regressed, improved, were added, removed or modified. When the benchmark changed (`benchmarkChanged: true`), the output warns about it and per-task comparisons are restricted to common, unmodified tasks. `--json` prints the full comparison; `--fail-on-regression` exits with code `1` when any comparable task regressed or the overall pass rate dropped, and refuses to gate when the suite is incompatible unless `--allow-incompatible-suites` is passed (which forces an informational comparison and gates only on comparable tasks). See [Comparing runs and CI gates](#comparing-runs-and-ci-gates).
 
 ### `evalforge report [runId]`
 
@@ -544,9 +544,9 @@ Runs saved by v0.3 have `schemaVersion: 3` and a `manifest` with three reproduci
 
 The HTML report is a single static file with inline CSS, an inline enhancement script and a JSON data island (`<script type="application/json" id="evalforge-run">`) and **no external requests, fonts or scripts**. It ships dark and light themes (follows `prefers-color-scheme`, with a toggle that remembers your choice), and it stays readable with JavaScript disabled. It includes:
 
-- **Overview:** pass rate and passed/trials, agents, tasks and trials per task, duration and concurrency, estimated cost, and tokens in/out. The leaderboard header also flags agent or harness errors.
+- **Overview:** pass rate and passed/trials, agents, tasks and trials per task, duration and concurrency, cost (with `N/M trials with cost` coverage) and tokens in/out. The leaderboard header also flags agent or harness errors.
 - **Where the time went:** an aggregate stacked bar of phase totals (sandbox, setup, agent, protect, checks, diff) across all timed trials, shown when the run has per-phase timings.
-- **Leaderboard:** agents ranked by pass rate, with per-task pass badges, **Agent time** and **Total time** as separate columns, tokens in/out and estimated cost.
+- **Leaderboard:** agents ranked by pass rate, with per-task pass badges, **Agent time** and **Total time** as separate columns, tokens in/out and cost with coverage. Unknown cost renders as `— (0/N)`, a real zero as `$0.00 (N/N)`, and a partial ratio means the total covers only the trials that reported cost.
 - **pass@k:** shown when agents ran more than one trial per task.
 - **Task coverage:** each task with tags and which agents solved it.
 - **Run manifest:** the config, suite and environment hashes, per-repo revision/dirty/content hash, lockfile hashes, agent fingerprints with provider-reported model metadata, and per task its prompt, setup commands, checks, protected paths and golden patch hash (v0.2 runs show only the legacy config hash and task definitions).
@@ -563,11 +563,11 @@ PASS oracle · fix-slugify t2 · 4.1s (agent 1.5s) · +2 -1
 FAIL noop · fix-slugify t1 · 3.8s (agent 0ms) · +0 -0
      reason: check "tests" failed
 
-Summary · 3/6 trials passed (50.0%) in 11.9s
-Agent   Pass rate  Passed  Avg agent / total  Tokens in / out  Cost  Errors
-------  ---------  ------  -----------------  ---------------  ----  ------
-oracle     100.0%     3/3     1.5s / 4.2s                -     -       0
-noop         0.0%     0/3      0ms / 3.7s                -     -       0
+Summary · 3/6 trials passed (50.0%) in 11.9s · cost — (0/6)
+Agent   Pass rate  Passed  Avg agent / total  Tokens in / out     Cost  Errors
+------  ---------  ------  -----------------  ---------------  -------  ------
+oracle     100.0%     3/3     1.5s / 4.2s                -  — (0/3)       0
+noop         0.0%     0/3      0ms / 3.7s                -  — (0/3)       0
 
 pass@k
   oracle                 pass@1 100.0% · pass@2 100.0% · pass@3 100.0%
@@ -588,21 +588,25 @@ evalforge compare 20261218-031634-bedb latest
 
 ```text
 Compare 20261218-031634-bedb → 20261218-041522-7ac1
-Overall  66.7% (2/3) → 75.0% (3/4)  +8.3 pts  ·  duration 5.0s → 4.0s (-1.0s)  ·  cost $0.03 → $0.03 (-$0.0040)
+Overall  66.7% (2/3) → 75.0% (3/4)  +8.3 pts  ·  duration 5.0s → 4.0s (-1.0s)  ·  cost $0.04 (3/3) → $0.03 (4/4) (-$0.0040)
 
-Agent       Base pass  Candidate pass     Δ pass  Avg agent time  Δ agent time    Δ cost
--------  ------------  --------------  ---------  --------------  ------------  --------
-agent-a   50.0% (1/2)    100.0% (2/2)  +50.0 pts     1.5s → 1.0s        -500ms  -$0.0050
-agent-b  100.0% (1/1)     50.0% (1/2)  -50.0 pts   500ms → 500ms           0ms  +$0.0010
+Agent       Base pass  Candidate pass     Δ pass  Avg agent time  Δ agent time    Δ cost  Cost coverage
+-------  ------------  --------------  ---------  --------------  ------------  --------  -------------
+agent-a   50.0% (1/2)    100.0% (2/2)  +50.0 pts     1.5s → 1.0s        -500ms  -$0.0050      2/2 → 2/2
+agent-b  100.0% (1/1)     50.0% (1/2)  -50.0 pts   500ms → 500ms           0ms  +$0.0010      1/1 → 2/2
 
 Regressions
   agent-b · task-1: 100.0% (1/1) → 0.0% (0/1)
 Improvements
   agent-a · task-2: 0.0% (0/1) → 100.0% (1/1)
-Added: agent-b · task-3
+Added: agent-b · task-2
 ```
 
-`--json` prints the full comparison for dashboards, and `--fail-on-regression` exits with code `1` when any task regressed or the overall pass rate dropped, which makes it usable as a CI gate.
+Before comparing, EvalForge checks that both runs share the same `suiteFingerprint` (effective repo content, base revision, dirty state, resolved tasks and suite config). If the fingerprints differ, the comparison is marked `benchmarkChanged: true`, prints a **Benchmark changed** warning, labels the overall delta as not comparable, lists added/removed/modified tasks (with changed fields) and restricts per-task comparison to common, unmodified tasks. Runs saved before v0.3 have no fingerprint: they are marked `suiteCompatibility: "unknown"` with an **unverified** warning. The JSON output adds `suiteCompatibility`, `benchmarkChanged`, `baseSuiteFingerprint`, `candidateSuiteFingerprint` and `taskChanges`.
+
+Costs are explicit rather than defaulting unknown to zero. Runs, agents and comparison sides expose `costAvailable`, `costCoverage` (`withCost`/`total`/`rate`), `reportedCost` and `estimatedCost`; `totalCostUsd` is `null` when no trial has cost and otherwise sums only trials with cost. A real zero shows as `$0.00 (N/N)`, unknown as `— (0/N)`, and partial coverage as `$0.03 (2/3)`.
+
+`--json` prints the full comparison for dashboards, and `--fail-on-regression` exits with code `1` when any comparable task regressed or (for a compatible suite) the overall pass rate dropped, which makes it usable as a CI gate. If `benchmarkChanged` is `true`, the gate refuses to run and exits `1` instead of declaring regressions across incompatible suites; pass `--allow-incompatible-suites` to force an informational comparison where the gate only evaluates common, unmodified tasks.
 
 Before spending tokens, `evalforge validate --verify` proves the benchmark itself is healthy: it copies each repo to a sandbox, runs `setup`, applies the golden patch and requires every check to pass. A stale patch or a check that fails with the reference fix is reported before any agent runs.
 
@@ -684,18 +688,19 @@ Main exports:
 | `loadProject`, `findConfigFile`, `CONFIG_FILE_NAMES` | Load and validate a project. |
 | `runSuite` | Execute a benchmark run and return a `RunResult`; supports filtering, progress callbacks and per-trial hooks. |
 | `summarizeResults`, `passAtK`, `computePassAtK` | Metrics and the unbiased pass@k estimator. |
+| `summarizeCost`, `trialCost` | Explicit cost model: reported vs estimated cost, availability and coverage, without treating unknown as zero. |
 | `createSandbox`, `restoreBaselinePaths`, `getDiffStats`, `commitBaseline` | Sandbox lifecycle primitives. |
 | `verifyTasks` | Verify every task in a sandbox: setup, golden patch and checks. |
 | `compareRuns`, `formatComparison` | Compare two `RunResult`s and render the comparison. |
 | `buildRunManifest`, `applyReportedAgentMetadata` | Build the redacted, fingerprintable run manifest and merge provider-reported model metadata. |
 | `saveRun`, `loadRun`, `listRuns`, `getLatestRun`, `runDir`, `writeFileAtomic`, `isSafeRunId` | Run storage. |
 | `renderReport` | Build the self-contained HTML report. |
-| `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable` | Console rendering. |
+| `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable`, `formatCostValue`, `formatCostCoverage` | Console rendering. |
 | `createAdapter`, `executeTool`, `resolveInside`, `FILE_TOOL_DEFINITIONS`, `TOOL_NAMES` | Adapter factory and built-in file tools. |
 | `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, … | Zod schemas for config and tasks. |
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI and scaffolding. |
 
-Types: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … See `dist/index.d.ts` for the complete surface.
+Types: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `CostSummary`, `CostCoverage`, `CostSource`, `RunComparison`, `CompareMetrics`, `AgentSideMetrics`, `SuiteCompatibility`, `TaskDefinitionChange`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … See `dist/index.d.ts` for the complete surface.
 
 ---
 
@@ -734,7 +739,7 @@ examples/real-world/  Three-task benchmark built from two public repositories
 tsconfig.test.json    Typechecks the test suite (used by `npm run typecheck`)
 ```
 
-The test suite covers the file tools and path escapes (including symlink escapes), adapter contracts against a local mock chat-completions server (tool loop, usage/cost, errors, timeouts, `maxSteps`, reported model metadata), config/task validation, pass@k, storage safety, report escaping and data-island integrity, the anti-cheat `protect` restore (including batched restore), per-phase timings, diff-before-checks ordering, live progress rendering, `--quiet`, legacy runs without timings, task verification, run comparison, the run manifest and reproducibility fingerprints (dirty trees, untracked files, golden patches, lockfiles, agent changes and secret redaction), and the full CLI workflow (`init → validate → run → runs → compare → report`).
+The test suite covers the file tools and path escapes (including symlink escapes), adapter contracts against a local mock chat-completions server (tool loop, usage/cost, errors, timeouts, `maxSteps`, reported model metadata), config/task validation, pass@k, the explicit cost model (reported, estimated, real zero and unknown costs with coverage), storage safety, report escaping and data-island integrity, the anti-cheat `protect` restore (including batched restore), per-phase timings, diff-before-checks ordering, live progress rendering, `--quiet`, legacy runs without timings, task verification, suite-compatible comparison (matching suites, added/removed/modified tasks, incompatible suites and the override gate flag), the run manifest and reproducibility fingerprints (dirty trees, untracked files, golden patches, lockfiles, agent changes and secret redaction), and the full CLI workflow (`init → validate → run → runs → compare → report`).
 
 See [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) for deeper guides:
 
@@ -752,7 +757,7 @@ Current scope (v0.2):
 
 - Adapters: `oracle`, `noop`, `command`, `openai`. Custom adapters are possible through the programmatic API (`AgentAdapter`) but not yet auto-loaded from config.
 - The `openai` adapter is a minimal file-tool agent loop (four tools, no shell), not a full coding agent with a terminal; for terminal-capable agents use `command`.
-- Cost is only computed when `pricing` is configured; token counts come from the provider's `usage` field.
+- Cost is only computed when `pricing` is configured (marked as estimated); token counts come from the provider's `usage` field. Adapters that do not report cost (such as `command`) show unknown cost with `0/N` coverage instead of `$0`.
 - Sandbox creation copies the repository tree; very large repositories pay that cost on every trial. `sandbox.exclude` and `linkNodeModules` keep it manageable.
 - Diff patches are truncated to 24 KiB / 400 lines per file so reports stay shareable; binary files keep stats only.
 - `compare` works on saved runs in `runsDir`; it does not fetch remote baselines.

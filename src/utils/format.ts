@@ -1,3 +1,5 @@
+import type { CostSummary } from "../core/types.js";
+
 export function formatDuration(ms: number): string {
     if (!Number.isFinite(ms) || ms < 0) {
         return "0ms";
@@ -36,6 +38,23 @@ export function formatTokens(count: number): string {
         return String(Math.round(count));
     }
     return `${(count / 1000).toFixed(1)}k`;
+}
+
+/** `withCost/total` trials that contributed a cost. */
+export function formatCostCoverage(cost: CostSummary): string {
+    return `${cost.costCoverage.withCost}/${cost.costCoverage.total}`;
+}
+
+/**
+ * Cost plus coverage, e.g. `$0.01 (2/2)`. Unknown cost renders as `— (0/2)` and a real zero as
+ * `$0.00 (2/2)` so the two cases are never confused. Partial coverage shows the sum of the trials
+ * that do have cost next to the coverage ratio.
+ */
+export function formatCostValue(cost: CostSummary): string {
+    if (!cost.costAvailable || cost.totalCostUsd === null) {
+        return `— (${formatCostCoverage(cost)})`;
+    }
+    return `${formatUsd(cost.totalCostUsd)} (${formatCostCoverage(cost)})`;
 }
 
 /** Fecha UTC estable, independiente del locale de la máquina. */

@@ -18,6 +18,33 @@ export interface TrialTimings {
     diffMs: number;
 }
 
+/** How many trials in a scope have a usable cost value. */
+export interface CostCoverage {
+    /** Trials with a numeric `costUsd` (including a real zero). */
+    withCost: number;
+    /** Total trials in the scope. */
+    total: number;
+    /** withCost / total, rounded to 4 decimals; 0 when total is 0. */
+    rate: number;
+}
+
+/**
+ * Explicit cost model shared by summaries, comparisons, storage and reports.
+ * Unknown costs are never summed as zero: when no trial has a cost, every amount is null and
+ * `costAvailable` is false; when only some trials have cost, totals cover those trials only and
+ * `costCoverage` exposes the ratio.
+ */
+export interface CostSummary {
+    costAvailable: boolean;
+    costCoverage: CostCoverage;
+    /** Sum of costs reported by adapters/providers; null when none were reported. */
+    reportedCost: number | null;
+    /** Sum of costs estimated from token usage and configured pricing; null when none were estimated. */
+    estimatedCost: number | null;
+    /** reportedCost + estimatedCost over trials with cost data; null when none has cost. */
+    totalCostUsd: number | null;
+}
+
 export interface TrialResult {
     id: string;
     agent: string;
@@ -38,7 +65,7 @@ export interface TrialResult {
     sandboxPath?: string;
 }
 
-export interface AgentSummary {
+export interface AgentSummary extends CostSummary {
     agent: string;
     trials: number;
     passed: number;
@@ -47,7 +74,6 @@ export interface AgentSummary {
     /** Promedio de `timings.agentMs`; ausente en runs anteriores a 0.2. */
     avgAgentDurationMs?: number;
     totalDurationMs: number;
-    totalCostUsd: number;
     inputTokens: number;
     outputTokens: number;
     errors: number;
@@ -58,7 +84,7 @@ export interface AgentSummary {
     passAtK: number[];
 }
 
-export interface RunSummary {
+export interface RunSummary extends CostSummary {
     totalTrials: number;
     passedTrials: number;
     passRate: number;

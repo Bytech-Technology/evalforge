@@ -89,21 +89,96 @@ describe("summarizeResults", () => {
             passed: 2,
             passRate: 1,
             avgDurationMs: 2000,
+            costAvailable: true,
+            costCoverage: { withCost: 2, total: 2, rate: 1 },
+            reportedCost: 0.03,
+            estimatedCost: null,
             totalCostUsd: 0.03,
             inputTokens: 4000,
             outputTokens: 1000,
             errors: 0,
         });
 
+        // noop did not report cost: unknown, not a real zero.
         const noop = summary.agents.find((agent) => agent.agent === "noop")!;
         expect(noop).toMatchObject({
             trials: 1,
             passed: 0,
             passRate: 0,
             avgDurationMs: 500,
-            totalCostUsd: 0,
+            costAvailable: false,
+            costCoverage: { withCost: 0, total: 1, rate: 0 },
+            reportedCost: null,
+            estimatedCost: null,
+            totalCostUsd: null,
             errors: 0,
         });
+        expect(summary.costAvailable).toBe(true);
+        expect(summary.costCoverage).toEqual({ withCost: 2, total: 3, rate: 0.6667 });
+        expect(summary.totalCostUsd).toBe(0.03);
+    });
+
+    it("separates reported and estimated cost and keeps a real zero", () => {
+        const results = [
+            makeTrial({
+                agent: "a",
+                taskId: "x",
+                passed: true,
+                agentOutcome: makeOutcome({ costUsd: 0, costSource: "reported" }),
+            }),
+            makeTrial({
+                agent: "a",
+                taskId: "y",
+                passed: true,
+                agentOutcome: makeOutcome({ costUsd: 0.02, costSource: "estimated" }),
+            }),
+            makeTrial({
+                agent: "a",
+                taskId: "z",
+                passed: false,
+                agentOutcome: makeOutcome(),
+            }),
+        ];
+        const summary = summarizeResults(results, 1);
+        expect(summary).toMatchObject({
+            costAvailable: true,
+            costCoverage: { withCost: 2, total: 3, rate: 0.6667 },
+            reportedCost: 0,
+            estimatedCost: 0.02,
+            totalCostUsd: 0.02,
+        });
+        const agent = summary.agents[0];
+        expect(agent).toMatchObject({
+            reportedCost: 0,
+            estimatedCost: 0.02,
+            totalCostUsd: 0.02,
+            costCoverage: { withCost: 2, total: 3, rate: 0.6667 },
+        });
+    });
+
+    it("ignores invalid cost values instead of treating them as zero", () => {
+        const results = [
+            makeTrial({
+                agent: "a",
+                taskId: "x",
+                agentOutcome: makeOutcome({ costUsd: Number.NaN }),
+            }),
+            makeTrial({
+                agent: "a",
+                taskId: "y",
+                agentOutcome: makeOutcome({ costUsd: -1 }),
+            }),
+            makeTrial({
+                agent: "a",
+                taskId: "z",
+                agentOutcome: makeOutcome({ costUsd: Number.POSITIVE_INFINITY }),
+            }),
+        ];
+        const summary = summarizeResults(results, 1);
+        expect(summary.costAvailable).toBe(false);
+        expect(summary.costCoverage).toEqual({ withCost: 0, total: 3, rate: 0 });
+        expect(summary.totalCostUsd).toBeNull();
+        expect(summary.agents[0].totalCostUsd).toBeNull();
     });
 
     it("counts agent errors and harness errors, but not ordinary failed checks", () => {
@@ -139,6 +214,11 @@ describe("summarizeResults", () => {
     it("returns zeroed metrics for an empty result set", () => {
         const summary = summarizeResults([], 10);
         expect(summary).toEqual({
+            costAvailable: false,
+            costCoverage: { withCost: 0, total: 0, rate: 0 },
+            reportedCost: null,
+            estimatedCost: null,
+            totalCostUsd: null,
             totalTrials: 0,
             passedTrials: 0,
             passRate: 0,
@@ -173,5 +253,7 @@ describe("summarizeResults", () => {
         expect(summary.passRate).toBe(0.6667);
         expect(summary.agents[0].passRate).toBe(0.6667);
         expect(summary.agents[0].totalCostUsd).toBe(1);
+        expect(summary.agents[0].reportedCost).toBe(1);
+        expect(summary.agents[0].estimatedCost).toBeNull();
     });
 });

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -210,6 +210,54 @@ describe("evalforge CLI", () => {
         const missingCompare = await runCli(["compare", "does-not-exist"], projectDir);
         expect(missingCompare.code).toBe(1);
         expect(missingCompare.stderr).toContain('Run "does-not-exist" not found');
+
+        // Simulate a changed benchmark: same run, different suite fingerprint and task definition.
+        const secondRunJsonPath = path.join(
+            projectDir,
+            ".evalforge",
+            "runs",
+            secondId,
+            "run.json",
+        );
+        const secondRunJson = JSON.parse(await readFile(secondRunJsonPath, "utf8")) as {
+            manifest: {
+                suiteFingerprint: string;
+                tasks: Array<{ prompt: string }>;
+            };
+        };
+        const originalSecondRunJson = JSON.stringify(secondRunJson);
+        secondRunJson.manifest.suiteFingerprint = "a".repeat(64);
+        secondRunJson.manifest.tasks[0].prompt = "A different prompt for the same task.";
+        await writeFile(secondRunJsonPath, JSON.stringify(secondRunJson), "utf8");
+
+        const incompatible = await runCli(["compare", parsed.id, secondId], projectDir);
+        expect(incompatible.code).toBe(0);
+        expect(incompatible.stdout).toContain("Benchmark changed:");
+        expect(incompatible.stdout).toContain("Overall (not comparable)");
+        expect(incompatible.stdout).toContain("Modified tasks: fix-slugify (prompt)");
+
+        const incompatibleGate = await runCli(
+            ["compare", parsed.id, secondId, "--fail-on-regression"],
+            projectDir,
+        );
+        expect(incompatibleGate.code).toBe(1);
+        expect(incompatibleGate.stderr).toContain("benchmark changed");
+        expect(incompatibleGate.stderr).toContain("--allow-incompatible-suites");
+
+        const forcedGate = await runCli(
+            [
+                "compare",
+                parsed.id,
+                secondId,
+                "--fail-on-regression",
+                "--allow-incompatible-suites",
+            ],
+            projectDir,
+        );
+        expect(forcedGate.code).toBe(0);
+        expect(forcedGate.stdout).toContain("Benchmark changed:");
+
+        await writeFile(secondRunJsonPath, originalSecondRunJson, "utf8");
 
         const humanRun = await runCli(["run", "-a", "noop", "--no-save"], projectDir);
         expect(humanRun.code).toBe(0);

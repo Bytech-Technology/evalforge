@@ -1,3 +1,4 @@
+import { summarizeCost } from "./cost.js";
 import type { AgentSummary, RunSummary, TrialResult } from "./types.js";
 
 function round4(value: number): number {
@@ -61,11 +62,11 @@ export function summarizeResults(results: TrialResult[], durationMs: number): Ru
                 passRate: 0,
                 avgDurationMs: 0,
                 totalDurationMs: 0,
-                totalCostUsd: 0,
                 inputTokens: 0,
                 outputTokens: 0,
                 errors: 0,
                 passAtK: [],
+                ...summarizeCost([]),
             };
             agents.set(trial.agent, entry);
             trialsByAgent.set(trial.agent, []);
@@ -76,7 +77,6 @@ export function summarizeResults(results: TrialResult[], durationMs: number): Ru
             entry.passed += 1;
         }
         entry.totalDurationMs += trial.durationMs;
-        entry.totalCostUsd += trial.agentOutcome?.costUsd ?? 0;
         entry.inputTokens += trial.agentOutcome?.tokens?.inputTokens ?? 0;
         entry.outputTokens += trial.agentOutcome?.tokens?.outputTokens ?? 0;
         const failedOutcome =
@@ -98,12 +98,13 @@ export function summarizeResults(results: TrialResult[], durationMs: number): Ru
                           timed.length,
                   )
                 : undefined;
+        const cost = summarizeCost(agentTrials);
         return {
             ...entry,
+            ...cost,
             passRate: entry.trials > 0 ? round4(entry.passed / entry.trials) : 0,
             avgDurationMs: entry.trials > 0 ? Math.round(entry.totalDurationMs / entry.trials) : 0,
             ...(avgAgentDurationMs !== undefined ? { avgAgentDurationMs } : {}),
-            totalCostUsd: Math.round(entry.totalCostUsd * 1_000_000) / 1_000_000,
             passAtK: computePassAtK(agentTrials),
         };
     });
@@ -112,6 +113,7 @@ export function summarizeResults(results: TrialResult[], durationMs: number): Ru
     const passedTrials = results.filter((trial) => trial.passed).length;
 
     return {
+        ...summarizeCost(results),
         totalTrials,
         passedTrials,
         passRate: totalTrials > 0 ? round4(passedTrials / totalTrials) : 0,

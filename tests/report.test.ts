@@ -109,6 +109,64 @@ describe("renderReport", () => {
         expect(html).not.toContain("https://");
     });
 
+    it("distinguishes a reported zero cost from unknown cost and shows coverage", () => {
+        const zero = makeRun([
+            makeTrial({
+                agent: "free",
+                taskId: "task-a",
+                passed: true,
+                agentOutcome: makeOutcome({ costUsd: 0, costSource: "reported" }),
+            }),
+            makeTrial({
+                agent: "free",
+                taskId: "task-b",
+                passed: false,
+                agentOutcome: makeOutcome({ costUsd: 0, costSource: "estimated" }),
+            }),
+        ]);
+        const zeroHtml = renderReport(zero);
+        expect(zeroHtml).toContain("2/2 trials with cost");
+        expect(zeroHtml).toContain("$0.00 <span class=\"muted\">(2/2)</span>");
+
+        const unknown = makeRun([
+            makeTrial({
+                agent: "cli",
+                taskId: "task-a",
+                passed: true,
+                agentOutcome: makeOutcome(),
+            }),
+            makeTrial({
+                agent: "cli",
+                taskId: "task-b",
+                passed: false,
+                agentOutcome: makeOutcome(),
+            }),
+        ]);
+        const unknownHtml = renderReport(unknown);
+        expect(unknownHtml).toContain("0/2 trials with cost");
+        expect(unknownHtml).toContain("— <span class=\"muted\">(0/2)</span>");
+        expect(unknownHtml).not.toContain("$0.00 <span");
+
+        const partial = makeRun([
+            makeTrial({
+                agent: "mixed",
+                taskId: "task-a",
+                passed: true,
+                agentOutcome: makeOutcome({ costUsd: 0.0125, costSource: "estimated" }),
+            }),
+            makeTrial({
+                agent: "mixed",
+                taskId: "task-b",
+                passed: true,
+                agentOutcome: makeOutcome(),
+            }),
+        ]);
+        const partialHtml = renderReport(partial);
+        expect(partialHtml).toContain("1/2 trials with cost");
+        expect(partialHtml).toContain("$0.01 <span class=\"muted\">(1/2)</span>");
+        expect(partialHtml).toContain("$0.01 est.");
+    });
+
     it("ranks agents by pass rate and shows per-task badges", () => {
         const html = renderReport(reportRun());
         const table = html.slice(
@@ -669,10 +727,16 @@ describe("console report", () => {
             passed: 1,
             trials: 1,
             tokens: "1.5k / 500",
-            cost: "$0.01",
+            cost: "$0.01 (1/1)",
             errors: 0,
         });
-        expect(rows[1]).toMatchObject({ passRate: 0, passed: 0, tokens: "-", cost: "-" });
+        expect(rows[1]).toMatchObject({
+            passRate: 0,
+            passed: 0,
+            tokens: "-",
+            cost: "— (0/1)",
+            costAvailable: false,
+        });
 
         const summary = stripAnsi(formatRunSummary(tidy));
         expect(summary).toContain("1/2 trials passed (50.0%)");

@@ -17,5 +17,11 @@ export function createAdapter(name: string, config: AgentConfig): AgentAdapter {
     }
 }
 
-export type { AgentAdapter, AgentOutcome, AgentRunContext, TokenUsage } from "./types.js";
+export type {
+    AgentAdapter,
+    AgentOutcome,
+    AgentRunContext,
+    CostSource,
+    TokenUsage,
+} from "./types.js";
 export { executeTool, FILE_TOOL_DEFINITIONS, resolveInside, TOOL_NAMES } from "./fs-tools.js";
