@@ -103,13 +103,27 @@ describe("evalforge CLI", () => {
         expect(run.code).toBe(0);
         const parsed = JSON.parse(run.stdout) as {
             id: string;
+            schemaVersion: number;
             results: Array<{ agent: string; passed: boolean }>;
             summary: { passedTrials: number; totalTrials: number };
+            manifest: {
+                configHash: string;
+                suiteFingerprint: string;
+                environmentFingerprint: string;
+                agentFingerprints: Record<string, string>;
+            };
         };
         expect(parsed.results).toHaveLength(2);
         expect(parsed.results.find((trial) => trial.agent === "oracle")?.passed).toBe(true);
         expect(parsed.results.find((trial) => trial.agent === "noop")?.passed).toBe(false);
         expect(parsed.summary).toMatchObject({ totalTrials: 2, passedTrials: 1 });
+        expect(parsed.schemaVersion).toBe(3);
+        expect(parsed.manifest.suiteFingerprint).toMatch(/^[0-9a-f]{64}$/);
+        expect(parsed.manifest.environmentFingerprint).toMatch(/^[0-9a-f]{64}$/);
+        expect(parsed.manifest.agentFingerprints).toEqual({
+            oracle: expect.stringMatching(/^[0-9a-f]{64}$/),
+            noop: expect.stringMatching(/^[0-9a-f]{64}$/),
+        });
 
         const runDir = path.join(projectDir, ".evalforge", "runs", parsed.id);
         const savedJson = JSON.parse(await readFile(path.join(runDir, "run.json"), "utf8")) as {
@@ -122,13 +136,27 @@ describe("evalforge CLI", () => {
 
         const runs = await runCli(["runs", "--json"], projectDir);
         expect(runs.code).toBe(0);
-        const listed = JSON.parse(runs.stdout) as Array<{ id: string; totalTrials: number }>;
+        const listed = JSON.parse(runs.stdout) as Array<{
+            id: string;
+            totalTrials: number;
+            suiteFingerprint: string | null;
+            environmentFingerprint: string | null;
+            agentFingerprints: Record<string, string> | null;
+        }>;
         expect(listed).toHaveLength(1);
-        expect(listed[0]).toMatchObject({ id: parsed.id, totalTrials: 2 });
+        expect(listed[0]).toMatchObject({
+            id: parsed.id,
+            totalTrials: 2,
+            suiteFingerprint: parsed.manifest.suiteFingerprint,
+            environmentFingerprint: parsed.manifest.environmentFingerprint,
+            agentFingerprints: parsed.manifest.agentFingerprints,
+        });
 
         const runsTable = await runCli(["runs"], projectDir);
         expect(runsTable.code).toBe(0);
         expect(runsTable.stdout).toContain(parsed.id);
+        expect(runsTable.stdout).toContain(parsed.manifest.suiteFingerprint.slice(0, 12));
+        expect(runsTable.stdout).toContain(parsed.manifest.environmentFingerprint.slice(0, 12));
         expect(runsTable.stdout).toContain("50.0%");
 
         const report = await runCli(["report", "latest", "-o", "out/report.html"], projectDir);

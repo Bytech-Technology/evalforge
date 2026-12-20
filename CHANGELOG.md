@@ -8,6 +8,10 @@ All notable changes to EvalForge are documented in this file. The format follows
 
 - **File-tool symlink hardening (P1-A)**: `write_file` now rejects symbolic links as write targets — dangling, internal or external — using `lstat` before opening, and uses `O_NOFOLLOW` where available (POSIX). Dangling intermediate directory symlinks are rejected before creating directories. Covered by tests for dangling file/directory symlinks, internal symlinks, external symlinks and link deletion.
 
+### Added
+
+- **Reproducibility fingerprints (P1-B)**: new runs are `schemaVersion: 3` and their manifest adds `suiteFingerprint`, `environmentFingerprint`, per-agent `agentFingerprints`, per-repo content hashes (`repos[]`), environment details (`environment`) and sanitized agent metadata (`agents`). The suite fingerprint covers the effective repo content copied to the sandbox (tracked changes, untracked files, fixtures, symlink targets without following, same exclusions as the sandbox), base commit, dirty indicator, resolved tasks, `goldenPatchHash` and suite config, while excluding agent configuration. The environment fingerprint covers OS/arch/release, Node.js, Git, EvalForge version and detected lockfile hashes. Agent fingerprints cover provider, requested model, adapter/config generation parameters, sanitized configuration, adapter version, `cliVersion`, and provider-reported model fingerprints (`model`/`system_fingerprint` on OpenAI-compatible responses). Secrets in headers, URL user info/query parameters and sensitive command arguments are redacted. `run --json` includes the fingerprints, the HTML report shows them in the **Run manifest** panel, and `runs` / `runs --json` expose suite, environment and agent fingerprints. Runs saved by v0.1/v0.2 keep loading and rendering.
+
 ## 0.2.0 - 2026-12-18
 
 Measurement, auditability and comparison release.

@@ -540,7 +540,7 @@ Por defecto cada run se guarda en `<runsDir>/<runId>/`:
 
 Los ids de run llevan timestamp UTC y un sufijo aleatorio. Las escrituras son atómicas (archivo temporal + rename). `run.json` no contiene API keys, pero sí incluye transcripts, diffs y salida de checks tal como la reportaron los agentes y comandos, así que tratá los runs guardados como datos potencialmente sensibles.
 
-Los runs guardados por la v0.2 tienen `schemaVersion: 2` y un `manifest`: la configuración efectiva (valores de headers de autenticación redactados), un `configHash` sobre la configuración más las tareas resueltas y cada definición de tarea (prompt, setup, checks, protect, tags, parche dorado y revisión del repo original). Así un run guardado sigue siendo auditable aunque los archivos de tareas cambien después.
+Los runs guardados por la v0.3 tienen `schemaVersion: 3` y un `manifest` con tres huellas de reproducibilidad: `suiteFingerprint` (contenido efectivo del repo —cambios trackeados, archivos untracked y fixtures— más revisión base, indicador dirty, tareas resueltas, hash del parche dorado y configuración de la suite), `environmentFingerprint` (SO, arquitectura, release, Node.js, Git, versión de EvalForge y hashes de los lockfiles detectados) y `agentFingerprints` (por agente seleccionado: proveedor, modelo solicitado, parámetros de generación, configuración redactada del adaptador, versión del adaptador, `cliVersion` y metadata del modelo informada por el proveedor). El manifiesto conserva además la configuración efectiva redactada, `configHash`, cada definición de tarea y los detalles saneados de repositorios, entorno y agentes. Los secretos se redactan antes de hashear y guardar. Cambiar sólo el modelo o la configuración del agente cambia la huella del agente pero no la de la suite. Los runs guardados por la v0.2 (`schemaVersion: 2`) conservan sólo `configHash`, configuración y tareas, y los runs v0.1 no tienen manifiesto; ambos se siguen cargando y renderizando sin los campos nuevos.
 
 El reporte HTML es un único archivo estático con CSS inline, un script inline de mejoras y una isla de datos JSON (`<script type="application/json" id="evalforge-run">`) y **sin peticiones, fuentes ni scripts externos**. Trae temas oscuro y claro (sigue `prefers-color-scheme`, con un toggle que recuerda tu elección) y sigue siendo legible con JavaScript deshabilitado. Incluye:
 
@@ -549,10 +549,10 @@ El reporte HTML es un único archivo estático con CSS inline, un script inline 
 - **Leaderboard:** agentes ordenados por pass rate, con badges de aprobación por tarea, columnas separadas de **Agent time** y **Total time**, tokens de entrada/salida y costo estimado.
 - **pass@k:** se muestra cuando los agentes corrieron más de un trial por tarea.
 - **Cobertura de tareas:** cada tarea con sus tags y qué agentes la resolvieron.
-- **Manifiesto del run:** el hash de configuración y, por tarea, su prompt, comandos de setup, checks y rutas protegidas.
+- **Manifiesto del run:** los hashes de configuración, suite y entorno, la revisión/estado dirty/hash de contenido por repositorio, los hashes de lockfiles, las huellas de agentes con la metadata del modelo informada por el proveedor y, por tarea, su prompt, comandos de setup, checks, rutas protegidas y hash del parche dorado (los runs v0.2 muestran sólo el hash de configuración y las definiciones de tarea heredadas).
 - **Detalle de trials:** una barra de herramientas fija (búsqueda en tareas, rutas, checks y transcripts; filtros por estado, agente o tarea; expandir/colapsar todo; `/` enfoca la búsqueda) sobre secciones colapsables por agente con cada trial: estado, motivo de falla, chips de tiempos por fase y barra apilada, checks (comando, exit code, duración, salida capturada), estadísticas del diff con parches unificados colapsables por archivo y transcript.
 
-Los runs guardados antes de la v0.2 no tienen tiempos por fase, manifiesto ni parches del diff; sus reportes se siguen renderizando, con `—` en la columna Agent time, sin barra de tiempos, sin resumen de fases y sin panel de manifiesto.
+Los runs guardados antes de la v0.2 no tienen tiempos por fase, manifiesto ni parches del diff; sus reportes se siguen renderizando, con `—` en la columna Agent time, sin barra de tiempos, sin resumen de fases y sin panel de manifiesto. En los runs v0.2 el panel de manifiesto omite las huellas que todavía no existían; `runs --json` devuelve `null` para las huellas faltantes y la tabla de `runs` imprime `-`.
 
 Todo valor dinámico (nombres de agentes, nombres de tareas, diffs, transcripts, errores, salida de checks) se escapa como HTML —incluido el índice de búsqueda de trials— y el JSON embebido escapa `<` (más los separadores de línea U+2028/U+2029), así que no puede cerrar su bloque `<script>`. Los reportes se pueden compartir como archivos o publicar como artefactos estáticos.
 
@@ -687,7 +687,7 @@ Exportaciones principales:
 | `createSandbox`, `restoreBaselinePaths`, `getDiffStats`, `commitBaseline` | Primitivas del ciclo de vida del sandbox. |
 | `verifyTasks` | Verificar cada tarea en un sandbox: setup, parche dorado y checks. |
 | `compareRuns`, `formatComparison` | Comparar dos `RunResult` y renderizar la comparación. |
-| `buildRunManifest` | Construir el manifiesto redactado y hasheable del run. |
+| `buildRunManifest`, `applyReportedAgentMetadata` | Construir el manifiesto redactado y con huellas del run y fusionar la metadata del modelo informada por el proveedor. |
 | `saveRun`, `loadRun`, `listRuns`, `getLatestRun`, `runDir`, `writeFileAtomic`, `isSafeRunId` | Almacenamiento de runs. |
 | `renderReport` | Construir el reporte HTML autocontenido. |
 | `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable` | Renderizado de consola. |
@@ -695,7 +695,7 @@ Exportaciones principales:
 | `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, … | Esquemas Zod para configuración y tareas. |
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI y scaffolding. |
 
-Tipos: `RunResult`, `RunManifest`, `RunManifestTask`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
+Tipos: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
 
 ---
 
@@ -734,7 +734,7 @@ examples/real-world/  Benchmark de tres tareas sobre dos repositorios públicos
 tsconfig.test.json    Verifica los tipos de la suite de tests (lo usa `npm run typecheck`)
 ```
 
-La suite de tests cubre las herramientas de archivos y los escapes de rutas (incluidos escapes por symlinks), los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`), la validación de configuración y tareas, pass@k, la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` (incluida la restauración por lotes), los tiempos por fase, el orden diff-antes-que-checks, el renderizado de progreso en vivo, `--quiet`, los runs viejos sin timings, la verificación de tareas, la comparación de runs, el manifiesto del run y el flujo completo de la CLI (`init → validate → run → runs → compare → report`).
+La suite de tests cubre las herramientas de archivos y los escapes de rutas (incluidos escapes por symlinks), los contratos de adaptadores contra un servidor local simulado (mock) de chat completions (loop de herramientas, uso/costo, errores, timeouts, `maxSteps`, metadata del modelo informada), la validación de configuración y tareas, pass@k, la seguridad del storage, el escapado del reporte y la integridad de la isla de datos, la restauración anti-cheat de `protect` (incluida la restauración por lotes), los tiempos por fase, el orden diff-antes-que-checks, el renderizado de progreso en vivo, `--quiet`, los runs viejos sin timings, la verificación de tareas, la comparación de runs, el manifiesto del run y las huellas de reproducibilidad (working trees sucios, archivos untracked, parches dorados, lockfiles, cambios de agente y redacción de secretos), y el flujo completo de la CLI (`init → validate → run → runs → compare → report`).
 
 Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) para guías más profundas (en inglés):
 

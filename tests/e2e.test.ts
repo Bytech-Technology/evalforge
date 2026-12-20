@@ -134,14 +134,29 @@ describe("runSuite end-to-end", () => {
         expect(run.agents).toEqual(["oracle", "noop"]);
         expect(run.evalforgeVersion).toBe("e2e");
 
-        // v2 runs carry the manifest so a saved run is auditable on its own.
-        expect(run.schemaVersion).toBe(2);
+        // v3 runs carry reproducible provenance fingerprints in the manifest.
+        expect(run.schemaVersion).toBe(3);
         expect(run.manifest?.configHash).toMatch(/^[0-9a-f]{64}$/);
+        expect(run.manifest?.suiteFingerprint).toMatch(/^[0-9a-f]{64}$/);
+        expect(run.manifest?.environmentFingerprint).toMatch(/^[0-9a-f]{64}$/);
+        expect(run.manifest?.agentFingerprints).toEqual({
+            oracle: expect.stringMatching(/^[0-9a-f]{64}$/),
+            noop: expect.stringMatching(/^[0-9a-f]{64}$/),
+        });
+        expect(run.manifest?.repos).toEqual([
+            {
+                repo: "app",
+                repoRevision: null,
+                dirty: null,
+                contentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+            },
+        ]);
         expect(run.manifest?.tasks).toHaveLength(1);
         expect(run.manifest?.tasks[0]).toMatchObject({
             id: "fix-slugify",
             repo: "app",
             goldenPatch: "fix-slugify.patch",
+            goldenPatchHash: expect.stringMatching(/^[0-9a-f]{64}$/),
             protect: ["test"],
             tags: ["sample", "bugfix", "javascript"],
         });

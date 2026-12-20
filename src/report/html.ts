@@ -344,11 +344,91 @@ function diffBlock(trial: TrialResult): string {
     return `<ul class="diff-files">${rows}</ul>`;
 }
 
+function fingerprintChip(label: string, value: string | undefined): string {
+    if (!value) {
+        return "";
+    }
+    return `<span>${escapeHtml(label)} <code title="${escapeHtml(value)}">${escapeHtml(value.slice(0, 12))}</code></span>`;
+}
+
 function manifestSection(run: RunResult): string {
     const manifest = run.manifest;
     if (!manifest) {
         return "";
     }
+
+    const repos = manifest.repos?.length
+        ? `<div class="manifest-provenance-block">
+            <h5>Repositories</h5>
+            <ul class="manifest-checks">${manifest.repos
+                .map(
+                    (repo) =>
+                        `<li><code>${escapeHtml(repo.repo)}</code> · ${
+                            repo.repoRevision
+                                ? `<span class="muted">revision</span> <code>${escapeHtml(repo.repoRevision.slice(0, 12))}</code>`
+                                : `<span class="muted">not a git repository</span>`
+                        } · <span class="muted">${repo.dirty === null ? "dirty: n/a" : repo.dirty ? "dirty" : "clean"}</span> · <span class="muted">content</span> <code title="${escapeHtml(repo.contentHash)}">${escapeHtml(repo.contentHash.slice(0, 12))}</code></li>`,
+                )
+                .join("")}</ul>
+        </div>`
+        : "";
+
+    const environment = manifest.environment
+        ? `<div class="manifest-provenance-block">
+            <h5>Environment</h5>
+            <ul class="manifest-checks">
+                <li><strong>OS</strong> <code>${escapeHtml(manifest.environment.platform)} ${escapeHtml(manifest.environment.arch)}</code> <span class="muted">${escapeHtml(manifest.environment.release)}</span></li>
+                <li><strong>Node</strong> <code>${escapeHtml(manifest.environment.node)}</code> · <strong>Git</strong> ${
+                    manifest.environment.git
+                        ? `<code>${escapeHtml(manifest.environment.git)}</code>`
+                        : `<span class="muted">not available</span>`
+                }</li>
+                <li><strong>EvalForge</strong> <code>${escapeHtml(manifest.environment.evalforge)}</code></li>
+                ${
+                    manifest.environment.lockfiles.length > 0
+                        ? manifest.environment.lockfiles
+                              .map(
+                                  (lockfile) =>
+                                      `<li><strong>Lockfile</strong> <code>${escapeHtml(lockfile.path)}</code> <code title="${escapeHtml(lockfile.sha256)}">${escapeHtml(lockfile.sha256.slice(0, 12))}</code></li>`,
+                              )
+                              .join("")
+                        : `<li><span class="muted">No lockfiles detected.</span></li>`
+                }
+            </ul>
+        </div>`
+        : "";
+
+    const agents = manifest.agents
+        ? `<div class="manifest-provenance-block">
+            <h5>Agents</h5>
+            <ul class="manifest-checks">${Object.entries(manifest.agents)
+                .map(([name, info]) => {
+                    const descriptor = [info.provider, info.model ?? info.command]
+                        .filter((part): part is string => Boolean(part))
+                        .join(" · ");
+                    const reported =
+                        info.reportedModels && info.reportedModels.length > 0
+                            ? ` · reported model ${info.reportedModels
+                                  .map((model) => `<code>${escapeHtml(model)}</code>`)
+                                  .join(", ")}`
+                            : "";
+                    const modelFingerprints =
+                        info.modelFingerprints && info.modelFingerprints.length > 0
+                            ? ` · model fingerprint ${info.modelFingerprints
+                                  .map((value) => `<code>${escapeHtml(value)}</code>`)
+                                  .join(", ")}`
+                            : "";
+                    const fingerprint = manifest.agentFingerprints?.[name];
+                    return `<li><strong>${escapeHtml(name)}</strong> <span class="muted">${escapeHtml(descriptor)}</span>${
+                        fingerprint
+                            ? ` · <span class="muted">agent</span> <code title="${escapeHtml(fingerprint)}">${escapeHtml(fingerprint.slice(0, 12))}</code>`
+                            : ""
+                    }${reported}${modelFingerprints}</li>`;
+                })
+                .join("")}</ul>
+        </div>`
+        : "";
+
     const tasks = manifest.tasks
         .map((task) => {
             const details: string[] = [
@@ -359,6 +439,10 @@ function manifestSection(run: RunResult): string {
                 }${
                     task.goldenPatch
                         ? ` · <strong>Golden patch</strong> <code>${escapeHtml(task.goldenPatch)}</code>`
+                        : ""
+                }${
+                    task.goldenPatchHash
+                        ? ` · <strong>Patch hash</strong> <code title="${escapeHtml(task.goldenPatchHash)}">${escapeHtml(task.goldenPatchHash.slice(0, 12))}</code>`
                         : ""
                 }</p>`,
                 `<h5>Prompt</h5>
@@ -388,13 +472,21 @@ function manifestSection(run: RunResult): string {
             return `<details class="manifest-task"><summary><code>${escapeHtml(task.id)}</code><span class="manifest-meta">${escapeHtml(task.name)} · ${escapeHtml(task.repo)}</span></summary><div class="manifest-body">${details.join("")}</div></details>`;
         })
         .join("");
+
+    const provenance = [repos, environment, agents].filter(Boolean).join("");
+
     return `
   <section class="panel manifest" aria-labelledby="manifest-title">
     <p class="panel-eyebrow">Provenance</p>
     <div class="panel-head">
       <h2 class="panel-title" id="manifest-title">Run manifest</h2>
-      <span class="panel-hint">Config hash <code>${escapeHtml(manifest.configHash.slice(0, 12))}</code></span>
+      <div class="manifest-hashes">
+        ${fingerprintChip("Config", manifest.configHash)}
+        ${fingerprintChip("Suite", manifest.suiteFingerprint)}
+        ${fingerprintChip("Environment", manifest.environmentFingerprint)}
+      </div>
     </div>
+    ${provenance ? `<div class="manifest-provenance">${provenance}</div>` : ""}
     <div class="manifest-list">${tasks || `<p class="muted">No task definitions recorded.</p>`}</div>
   </section>`;
 }
@@ -985,6 +1077,11 @@ td.rate-cell { min-width: 190px; }
 .diff-ctx { color: var(--diff-ctx); }
 .diff-note { color: var(--amber); font-style: italic; }
 .manifest-list { display: grid; gap: 6px; }
+.manifest-hashes { display: flex; flex-wrap: wrap; gap: 5px 14px; color: var(--muted); font-size: 12.5px; }
+.manifest-hashes code { color: var(--text); }
+.manifest-provenance { display: grid; gap: 6px; margin-bottom: 10px; }
+.manifest-provenance-block { border: 1px solid var(--border); border-radius: 8px; background: var(--inset); padding: 7px 10px; }
+.manifest-provenance-block h5 { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .manifest-task { border: 1px solid var(--border); border-radius: 8px; background: var(--inset); padding: 7px 10px; }
 .manifest-task summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; cursor: pointer; }
 .manifest-meta { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }

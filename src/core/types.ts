@@ -75,6 +75,8 @@ export interface RunManifestTask {
     repo: string;
     repoRevision: string | null;
     goldenPatch?: string;
+    /** SHA-256 of the golden patch file contents when the task defines one. */
+    goldenPatchHash?: string;
     prompt: string;
     setup: string[];
     checks: Array<{ name: string; command: string; timeoutSec?: number }>;
@@ -83,20 +85,75 @@ export interface RunManifestTask {
     timeoutSec?: number;
 }
 
+/** Effective repository state captured by the suite fingerprint. */
+export interface RunManifestRepo {
+    /** Repository path relative to the project root, using forward slashes. */
+    repo: string;
+    repoRevision: string | null;
+    /** True when the working tree has changes that survive the sandbox exclusions; null without git. */
+    dirty: boolean | null;
+    /** SHA-256 over the files copied into a sandbox (excluding secrets and ignored directories). */
+    contentHash: string;
+}
+
+export interface RunManifestLockfile {
+    /** Lockfile path relative to the project root, using forward slashes. */
+    path: string;
+    sha256: string;
+}
+
+/** Environment details captured by the environment fingerprint. */
+export interface RunManifestEnvironment {
+    platform: string;
+    arch: string;
+    release: string;
+    node: string;
+    git: string | null;
+    evalforge: string;
+    lockfiles: RunManifestLockfile[];
+}
+
+/** Public, non-secret description of an agent configuration. */
+export interface RunManifestAgentInfo {
+    adapter: string;
+    provider: string;
+    model: string | null;
+    command: string | null;
+    /** Agent CLI version when the adapter can report it; currently null for command agents. */
+    cliVersion: string | null;
+    /** EvalForge version that implements the adapter. */
+    adapterVersion: string;
+    /** Model identifiers reported by the provider in responses, sorted and unique. */
+    reportedModels?: string[];
+    /** Provider-reported model fingerprints (e.g. OpenAI `system_fingerprint`), sorted and unique. */
+    modelFingerprints?: string[];
+}
+
 /**
  * Self-contained provenance for a run: the effective config snapshot (sensitive auth header values
- * redacted), the resolved task definitions and a hash over both plus repo revisions.
+ * redacted), the resolved task definitions, repository content, environment and agent fingerprints.
  */
 export interface RunManifest {
     configHash: string;
+    /** SHA-256 over the evaluated suite: suite config, task definitions and repo content. */
+    suiteFingerprint?: string;
+    /** SHA-256 over OS, Node, Git, EvalForge and lockfile versions. */
+    environmentFingerprint?: string;
+    /** SHA-256 per selected agent over its sanitized configuration, adapter version and provider-reported metadata. */
+    agentFingerprints?: Record<string, string>;
+    /** Repository states included in the suite fingerprint. */
+    repos?: RunManifestRepo[];
+    environment?: RunManifestEnvironment;
+    /** Public details for each selected agent. */
+    agents?: Record<string, RunManifestAgentInfo>;
     config: EvalForgeConfig;
     tasks: RunManifestTask[];
 }
 
 export interface RunResult {
     id: string;
-    /** v1: pre-0.2 runs; v2: includes per-phase timings, diff patches and the run manifest. */
-    schemaVersion: 1 | 2;
+    /** v1: pre-0.2 runs; v2: timings, diffs and manifest; v3: reproducibility fingerprints. */
+    schemaVersion: 1 | 2 | 3;
     startedAt: string;
     finishedAt: string;
     durationMs: number;

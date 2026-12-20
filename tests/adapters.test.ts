@@ -249,6 +249,8 @@ describe("openai adapter", () => {
                 });
             } else {
                 json(res, 200, {
+                    model: "mock-model-2026-01",
+                    system_fingerprint: "fp_test_123",
                     choices: [
                         { message: { role: "assistant", content: "Created hello.txt." } },
                     ],
@@ -273,6 +275,8 @@ describe("openai adapter", () => {
             expect(outcome.status).toBe("completed");
             expect(outcome.tokens).toEqual({ inputTokens: 3100, outputTokens: 1550 });
             expect(outcome.costUsd).toBeCloseTo(0.0124, 8);
+            expect(outcome.model).toBe("mock-model-2026-01");
+            expect(outcome.modelFingerprint).toBe("fp_test_123");
             expect(outcome.transcript).toContain("tool write_file hello.txt (8 chars) -> ok");
             expect(outcome.transcript).toContain("tool read_file hello.txt -> ok");
             expect(outcome.transcript).toContain("[final] Created hello.txt.");

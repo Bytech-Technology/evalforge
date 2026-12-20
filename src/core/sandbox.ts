@@ -52,7 +52,7 @@ export interface DiffStats {
 const SKIPPED_SEGMENTS = new Set([".git", ".evalforge", "node_modules"]);
 
 /** Archivos de secretos que nunca se copian al sandbox (salvo plantillas .example/.sample/.template). */
-function isSecretEnvFile(segment: string): boolean {
+export function isSecretEnvFile(segment: string): boolean {
     if (segment === ".env") {
         return true;
     }
@@ -62,15 +62,30 @@ function isSecretEnvFile(segment: string): boolean {
     return !/\.(example|sample|template|dist)$/i.test(segment);
 }
 
+/** Segmentos que el sandbox nunca copia; el manifiesto usa la misma regla para hashear. */
+export function isSandboxIgnoredSegment(segment: string): boolean {
+    return SKIPPED_SEGMENTS.has(segment) || isSecretEnvFile(segment);
+}
+
+/** Resuelve exclusiones absolutas que caen dentro del repositorio, sin incluir el root. */
+export function resolveInsideExcludes(repoDir: string, excludePaths: string[] = []): string[] {
+    const root = path.resolve(repoDir);
+    return excludePaths
+        .map((item) => path.resolve(item))
+        .filter((item) => item !== root && item.startsWith(root + path.sep));
+}
+
+export function isInsideExcluded(target: string, excludes: string[]): boolean {
+    return excludes.some((ex) => target === ex || target.startsWith(ex + path.sep));
+}
+
 export async function createSandbox(options: SandboxOptions): Promise<Sandbox> {
     const repoDir = path.resolve(options.repoDir);
     if (!existsSync(repoDir)) {
         throw new Error(`Repository directory not found: ${repoDir}`);
     }
 
-    const insideExcludes = (options.excludePaths ?? [])
-        .map((item) => path.resolve(item))
-        .filter((item) => item !== repoDir && item.startsWith(repoDir + path.sep));
+    const insideExcludes = resolveInsideExcludes(repoDir, options.excludePaths);
 
     const base = await mkdtemp(path.join(os.tmpdir(), "evalforge-"));
     const dir = path.join(base, "workspace");
@@ -83,7 +98,7 @@ export async function createSandbox(options: SandboxOptions): Promise<Sandbox> {
             verbatimSymlinks: true,
             filter: (source) => {
                 const resolved = path.resolve(source);
-                if (insideExcludes.some((ex) => resolved === ex || resolved.startsWith(ex + path.sep))) {
+                if (isInsideExcluded(resolved, insideExcludes)) {
                     return false;
                 }
                 const rel = path.relative(repoDir, resolved);
@@ -92,7 +107,7 @@ export async function createSandbox(options: SandboxOptions): Promise<Sandbox> {
                 }
                 return !rel
                     .split(path.sep)
-                    .some((segment) => SKIPPED_SEGMENTS.has(segment) || isSecretEnvFile(segment));
+                    .some((segment) => isSandboxIgnoredSegment(segment));
             },
         });
 

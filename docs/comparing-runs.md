@@ -66,17 +66,50 @@ reference fix. The original repository is never modified. Verification is slower
 validate because it copies each repo and runs the full check suite; run it before publishing a task
 pack or changing checks in CI.
 
-## What a v0.2 run stores
+## What a v0.3 run stores
 
-Runs saved by EvalForge v0.2 have `schemaVersion: 2` and add two things that make a run auditable on
-its own:
+Runs saved by EvalForge v0.3 have `schemaVersion: 3` and a `manifest` that records what was
+evaluated, where it ran and which agents participated. Runs saved by v0.2 (`schemaVersion: 2`) keep
+loading with the fields they had, and v0.1 runs (`schemaVersion: 1`) have no manifest.
 
 ### `manifest`
 
 ```jsonc
 {
   "configHash": "sha256 over config + resolved tasks",
-  "config": { "...": "effective config with auth header values redacted" },
+  "suiteFingerprint": "sha256 over suite config, tasks and repo content",
+  "environmentFingerprint": "sha256 over OS, Node, Git, EvalForge and lockfiles",
+  "agentFingerprints": { "oracle": "sha256 ...", "openai": "sha256 ..." },
+  "repos": [
+    {
+      "repo": "app",
+      "repoRevision": "0123456789abcdef...",
+      "dirty": false,
+      "contentHash": "sha256 over effective sandbox content"
+    }
+  ],
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "release": "6.8.0",
+    "node": "v22.23.2",
+    "git": "git version 2.54.0",
+    "evalforge": "0.3.0",
+    "lockfiles": [{ "path": "app/package-lock.json", "sha256": "sha256 ..." }]
+  },
+  "agents": {
+    "openai": {
+      "adapter": "openai",
+      "provider": "openai-compatible",
+      "model": "gpt-4o-mini",
+      "command": null,
+      "cliVersion": null,
+      "adapterVersion": "0.3.0",
+      "reportedModels": ["gpt-4o-mini-2024-07-18"],
+      "modelFingerprints": ["fp_..."]
+    }
+  },
+  "config": { "...": "effective config with secrets redacted" },
   "tasks": [
     {
       "id": "fix-slugify",
@@ -85,6 +118,7 @@ its own:
       "repo": "app",
       "repoRevision": "0123456789abcdef...",
       "goldenPatch": "fix-slugify.patch",
+      "goldenPatchHash": "sha256 ...",
       "prompt": "The repository in app/ ...",
       "setup": [],
       "checks": [{ "name": "tests", "command": "npm test" }],
@@ -95,13 +129,42 @@ its own:
 }
 ```
 
-- `configHash` changes when the effective config or any resolved task changes, so two reports can be
-  compared even if the task files were edited later.
+- `suiteFingerprint` is a canonical (sorted keys and paths) SHA-256 over the suite configuration
+  (`version`, `tasksDir`, `runsDir`, `defaults`, `sandbox`), the resolved tasks (including
+  `goldenPatchHash`) and each repo's `repoRevision`, `dirty` and `contentHash`. It deliberately
+  excludes agent configuration: changing only the model or an agent option keeps the same
+  `suiteFingerprint`.
+- `contentHash` hashes exactly the effective repo content a sandbox receives: the same exclusions
+  (`.git`, `.evalforge`, `node_modules`, the project's `tasksDir`/`runsDir`, `sandbox.exclude`
+  entries and secret `.env*` files except templates), regular files by mode and bytes, symlinks by
+  their target without following them, and sorted paths. Tracked changes, untracked files and
+  fixtures are included; `dirty` reflects git changes that survive those exclusions. Two runs on
+  the same commit with different working tree state get different `suiteFingerprint`s.
+- `environmentFingerprint` covers OS platform, architecture and release, Node.js, `git --version`,
+  the EvalForge version and SHA-256 hashes of lockfiles detected at each repo root
+  (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`,
+  `requirements.txt`, `poetry.lock`, `Pipfile.lock`, `uv.lock`, `go.sum`, `Cargo.lock`,
+  `Gemfile.lock`, `composer.lock`, `packages.lock.json`).
+- `agentFingerprints[name]` is a SHA-256 per selected agent over its sanitized adapter config
+  (provider, requested model, generation parameters such as `temperature`, `maxOutputTokens` and
+  `maxSteps`, CLI command and arguments), the adapter version, `cliVersion`, and any
+  `reportedModels` / `modelFingerprints` the provider reported during the run (for OpenAI-compatible
+  servers, the response `model` and `system_fingerprint`). Changing an agent only changes its own
+  fingerprint. `cliVersion` is `null` when the adapter cannot report a CLI version: built-in and
+  HTTP adapters have none, and command agents are not executed at manifest time.
+- `configHash` changes when the effective config or any resolved task changes, so two reports can
+  be compared even if the task files were edited later.
+- Secrets are never stored: only the `apiKeyEnv` variable name is kept, never its value. Header
+  names matching sensitive patterns (`authorization`, `api-key`, `token`, `secret`, `cookie`,
+  `session`), URL user info, sensitive URL query parameters, and command arguments whose flag ends
+  in `api-key`, `token`, `secret`, `password`, `auth`, `cookie` or `session` are replaced with
+  `[redacted]` in `config` and before hashing.
 - `repoRevision` is the `HEAD` of the original repo (or `null` when it is not a git repository).
-- Header values whose names look sensitive (`authorization`, `api-key`, `token`, `secret`, `cookie`,
-  `session`) are replaced with `[redacted]`; API keys from `apiKeyEnv` are never stored.
-- The HTML report renders the manifest in a **Run manifest** panel, with the prompt, setup commands,
-  checks and protected paths for each task.
+- The HTML report renders the manifest in a **Run manifest** panel: Config, Suite and Environment
+  hashes, repositories with revision/dirty/content hash, environment and lockfile hashes, agents
+  with their reported model metadata and a per-task definition with `goldenPatchHash`. `run --json`
+  includes the full manifest; `evalforge runs` shows short Suite and Env fingerprints and
+  `runs --json` exposes `suiteFingerprint`, `environmentFingerprint` and `agentFingerprints`.
 
 ### Full diffs
 
@@ -117,8 +180,10 @@ shareable:
 The HTML report shows each file as a collapsible block with added/removed lines highlighted. Diffs,
 transcripts and check output are escaped like any other dynamic value.
 
-Runs saved before v0.2 (`schemaVersion: 1`) still load: they simply have no `timings`, `manifest` or
-patch hunks, and the report renders `—` and omits those panels.
+Runs saved before v0.3 still load: v0.2 runs (`schemaVersion: 2`) have `configHash`, `config` and
+`tasks` but no fingerprints, and v0.1 runs (`schemaVersion: 1`) have no manifest at all. Reports omit
+or show `—` for missing data; `runs --json` returns `null` for absent fingerprints and the `runs`
+table prints `-`.
 
 ## A CI gate with a stored baseline
 

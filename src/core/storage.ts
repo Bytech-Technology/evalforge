@@ -22,6 +22,12 @@ export interface SavedRunInfo {
     passRate: number;
     totalCostUsd: number;
     trialsPerTask: number;
+    /** Suite fingerprint for v0.3+ runs; null for older runs. */
+    suiteFingerprint: string | null;
+    /** Environment fingerprint for v0.3+ runs; null for older runs. */
+    environmentFingerprint: string | null;
+    /** Per-agent fingerprints for v0.3+ runs; null for older runs. */
+    agentFingerprints: Record<string, string> | null;
 }
 
 /** Escribe un archivo de forma atómica (tmp + rename) para no dejar runs a medio guardar. */
@@ -85,6 +91,9 @@ function toInfo(run: RunResult): SavedRunInfo {
         passRate: run.summary?.passRate ?? 0,
         totalCostUsd,
         trialsPerTask: run.trialsPerTask ?? 1,
+        suiteFingerprint: run.manifest?.suiteFingerprint ?? null,
+        environmentFingerprint: run.manifest?.environmentFingerprint ?? null,
+        agentFingerprints: run.manifest?.agentFingerprints ?? null,
     };
 }
 

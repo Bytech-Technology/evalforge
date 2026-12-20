@@ -19,6 +19,10 @@ export interface AgentOutcome {
     exitCode?: number | null;
     tokens?: TokenUsage;
     costUsd?: number;
+    /** Model identifier reported by the provider, when available. */
+    model?: string;
+    /** Provider-reported model fingerprint (for example `system_fingerprint`), when available. */
+    modelFingerprint?: string;
     transcript: string;
     error?: string;
 }

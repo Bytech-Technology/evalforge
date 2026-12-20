@@ -394,6 +394,8 @@ export function buildProgram(): Command {
             }
             const rows = runs.map((item) => [
                 item.id,
+                item.suiteFingerprint ? item.suiteFingerprint.slice(0, 12) : "-",
+                item.environmentFingerprint ? item.environmentFingerprint.slice(0, 12) : "-",
                 formatUtc(item.startedAt),
                 truncateText(item.agents.join(", "), 28),
                 String(item.totalTrials),
@@ -403,9 +405,19 @@ export function buildProgram(): Command {
             ]);
             log.info(
                 renderTable(
-                    ["Run", "Started", "Agents", "Trials", "Passed", "Duration", "Cost"],
+                    ["Run", "Suite", "Env", "Started", "Agents", "Trials", "Passed", "Duration", "Cost"],
                     rows,
-                    ["left", "left", "left", "right", "right", "right", "right"],
+                    [
+                        "left",
+                        "left",
+                        "left",
+                        "left",
+                        "left",
+                        "right",
+                        "right",
+                        "right",
+                        "right",
+                    ],
                 ),
             );
         });

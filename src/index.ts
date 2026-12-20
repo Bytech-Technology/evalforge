@@ -52,7 +52,11 @@ export {
     type RunComparison,
     type TaskCompareRow,
 } from "./core/compare.js";
-export { buildRunManifest } from "./core/manifest.js";
+export {
+    applyReportedAgentMetadata,
+    buildRunManifest,
+    type BuildRunManifestOptions,
+} from "./core/manifest.js";
 export { verifyTasks, type VerifyTaskResult } from "./core/verify.js";
 export {
     getLatestRun,
@@ -67,6 +71,10 @@ export {
 export type {
     AgentSummary,
     RunManifest,
+    RunManifestAgentInfo,
+    RunManifestEnvironment,
+    RunManifestLockfile,
+    RunManifestRepo,
     RunManifestTask,
     RunResult,
     RunSummary,

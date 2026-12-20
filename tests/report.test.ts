@@ -410,6 +410,102 @@ describe("renderReport", () => {
         expect(renderReport(reportRun())).not.toContain('id="manifest-title"');
     });
 
+    it("renders v3 suite, environment and agent fingerprints with provenances", () => {
+        const suiteFp = "1111111111111111111111111111111111111111111111111111111111111111";
+        const envFp = "2222222222222222222222222222222222222222222222222222222222222222";
+        const agentFp = "3333333333333333333333333333333333333333333333333333333333333333";
+        const contentHash = "4444444444444444444444444444444444444444444444444444444444444444";
+        const lockHash = "5555555555555555555555555555555555555555555555555555555555555555";
+        const patchHash = "6666666666666666666666666666666666666666666666666666666666666666";
+        const provenanceRun = makeRun(
+            [makeTrial({ agent: "openai", taskId: "fix", passed: true })],
+            {
+                schemaVersion: 3,
+                manifest: {
+                    configHash: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+                    suiteFingerprint: suiteFp,
+                    environmentFingerprint: envFp,
+                    agentFingerprints: { openai: agentFp },
+                    repos: [
+                        {
+                            repo: "app",
+                            repoRevision: "0123456789abcdef",
+                            dirty: true,
+                            contentHash,
+                        },
+                    ],
+                    environment: {
+                        platform: "linux",
+                        arch: "x64",
+                        release: "6.8.0-test",
+                        node: "v22.0.0",
+                        git: "git version 2.45.0",
+                        evalforge: "0.3.0",
+                        lockfiles: [{ path: "app/package-lock.json", sha256: lockHash }],
+                    },
+                    agents: {
+                        openai: {
+                            adapter: "openai",
+                            provider: "openai-compatible",
+                            model: "test-model",
+                            command: null,
+                            cliVersion: null,
+                            adapterVersion: "0.3.0",
+                            reportedModels: ["<model-reported>"],
+                            modelFingerprints: ["fp_<provider>"],
+                        },
+                    },
+                    config: {
+                        version: 1,
+                        tasksDir: "tasks",
+                        runsDir: ".runs",
+                        agents: {
+                            openai: {
+                                adapter: "openai",
+                                baseUrl: "https://api.example.com/v1",
+                                apiKeyEnv: "OPENAI_API_KEY",
+                                model: "test-model",
+                                maxSteps: 24,
+                            },
+                        },
+                    },
+                    tasks: [
+                        {
+                            id: "fix",
+                            name: "Fix value",
+                            description: "",
+                            source: "tasks/fix.yaml",
+                            repo: "app",
+                            repoRevision: "0123456789abcdef",
+                            goldenPatch: "fix.patch",
+                            goldenPatchHash: patchHash,
+                            prompt: "Fix it.",
+                            setup: [],
+                            checks: [{ name: "tests", command: "npm test" }],
+                            protect: [],
+                            tags: [],
+                        },
+                    ],
+                },
+            },
+        );
+        const html = renderReport(provenanceRun);
+        expect(html).toContain(suiteFp.slice(0, 12));
+        expect(html).toContain(envFp.slice(0, 12));
+        expect(html).toContain(agentFp.slice(0, 12));
+        expect(html).toContain(contentHash.slice(0, 12));
+        expect(html).toContain(lockHash.slice(0, 12));
+        expect(html).toContain(patchHash.slice(0, 12));
+        expect(html).toContain("app/package-lock.json");
+        expect(html).toContain("6.8.0-test");
+        expect(html).toContain("git version 2.45.0");
+        expect(html).toContain("dirty");
+        expect(html).toContain("reported model");
+        expect(html).toContain("&lt;model-reported&gt;");
+        expect(html).toContain("fp_&lt;provider&gt;");
+        expect(html).not.toContain("<model-reported>");
+    });
+
     it("tolerates legacy run summaries without passAtK", () => {
         const run = reportRun();
         for (const agent of run.summary.agents) {

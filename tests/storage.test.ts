@@ -77,7 +77,15 @@ describe("run storage", () => {
             "20260102-000000-bbbb",
             "20260101-000000-aaaa",
         ]);
-        expect(runs[0]).toMatchObject({ passedTrials: 1, totalTrials: 1, passRate: 1, agents: ["oracle"] });
+        expect(runs[0]).toMatchObject({
+            passedTrials: 1,
+            totalTrials: 1,
+            passRate: 1,
+            agents: ["oracle"],
+            suiteFingerprint: null,
+            environmentFingerprint: null,
+            agentFingerprints: null,
+        });
         expect(runs[1].totalCostUsd).toBeCloseTo(0.25, 6);
         expect((await getLatestRun(runsDir))?.id).toBe("20260103-000000-cccc");
     });

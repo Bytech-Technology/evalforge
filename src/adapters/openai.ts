@@ -41,6 +41,8 @@ interface ChatCompletionResponse {
         prompt_tokens?: number;
         completion_tokens?: number;
     };
+    model?: string;
+    system_fingerprint?: string | null;
     error?: {
         message?: string;
     };
@@ -97,6 +99,8 @@ export function createOpenAiAdapter(name: string, config: OpenAiAgentConfig): Ag
             let inputTokens = 0;
             let outputTokens = 0;
             let costUsd: number | undefined;
+            let reportedModel: string | undefined;
+            let modelFingerprint: string | undefined;
 
             const messages: ChatMessage[] = [
                 { role: "system", content: SYSTEM_PROMPT },
@@ -124,6 +128,8 @@ export function createOpenAiAdapter(name: string, config: OpenAiAgentConfig): Ag
                     exitCode: extra.exitCode,
                     tokens: { inputTokens, outputTokens },
                     ...(costUsd !== undefined ? { costUsd } : {}),
+                    ...(reportedModel !== undefined ? { model: reportedModel } : {}),
+                    ...(modelFingerprint !== undefined ? { modelFingerprint } : {}),
                     transcript: transcript.join("\n"),
                     ...(extra.error ? { error: extra.error } : {}),
                 };
@@ -188,6 +194,13 @@ export function createOpenAiAdapter(name: string, config: OpenAiAgentConfig): Ag
                     data = JSON.parse(text) as ChatCompletionResponse;
                 } catch {
                     return finish("error", { error: "API returned invalid JSON." });
+                }
+
+                if (typeof data.model === "string" && data.model.trim()) {
+                    reportedModel = data.model.trim();
+                }
+                if (typeof data.system_fingerprint === "string" && data.system_fingerprint.trim()) {
+                    modelFingerprint = data.system_fingerprint.trim();
                 }
 
                 if (typeof data.usage?.prompt_tokens === "number") {

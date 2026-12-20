@@ -73,7 +73,12 @@ jobs:
             const fs = require("fs");
             const first = JSON.parse(fs.readFileSync("first.json", "utf8"));
             const second = JSON.parse(fs.readFileSync("second.json", "utf8"));
-            if (first.schemaVersion !== 2 || !first.manifest || !first.manifest.configHash) throw new Error("missing v2 run manifest");
+            if (first.schemaVersion !== 3 || !first.manifest || !first.manifest.configHash) throw new Error("missing v3 run manifest");
+            for (const key of ["suiteFingerprint", "environmentFingerprint"]) {
+              if (!/^[0-9a-f]{64}$/.test(first.manifest[key] ?? "")) throw new Error("missing " + key);
+            }
+            if (!first.manifest.agentFingerprints?.oracle || !first.manifest.agentFingerprints?.noop) throw new Error("missing agent fingerprints");
+            if (first.manifest.suiteFingerprint !== second.manifest.suiteFingerprint) throw new Error("same suite should share suiteFingerprint");
             if (!second.id) throw new Error("second run was not saved");
             fs.writeFileSync("first.id", first.id);
             fs.writeFileSync("second.id", second.id);

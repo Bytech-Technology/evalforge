@@ -7,7 +7,7 @@ import type { AgentAdapter, AgentOutcome } from "../adapters/types.js";
 import { EvalForgeError } from "../utils/errors.js";
 import { formatProcessOutput, runShell, truncateText } from "../utils/process.js";
 import { runChecks } from "./checks.js";
-import { buildRunManifest } from "./manifest.js";
+import { applyReportedAgentMetadata, buildRunManifest } from "./manifest.js";
 import {
     commitBaseline,
     createSandbox,
@@ -379,7 +379,10 @@ export async function runSuite(options: RunSuiteOptions): Promise<RunResult> {
     const adapters = new Map<string, AgentAdapter>(
         selectedAgents.map((name) => [name, createAdapter(name, project.config.agents[name])]),
     );
-    const manifest = await buildRunManifest(project, tasks);
+    const manifest = await buildRunManifest(project, tasks, {
+        agentNames: selectedAgents,
+        version: options.version,
+    });
 
     const jobs: TrialJob[] = [];
     for (const loaded of tasks) {
@@ -441,9 +444,10 @@ export async function runSuite(options: RunSuiteOptions): Promise<RunResult> {
 
     const finished = new Date();
     const durationMs = finished.getTime() - started.getTime();
+    const finalManifest = applyReportedAgentMetadata(manifest, results);
     const run: RunResult = {
         id: runId,
-        schemaVersion: 2,
+        schemaVersion: 3,
         startedAt: started.toISOString(),
         finishedAt: finished.toISOString(),
         durationMs,
@@ -456,7 +460,7 @@ export async function runSuite(options: RunSuiteOptions): Promise<RunResult> {
             name: loaded.task.name,
             tags: loaded.task.tags,
         })),
-        manifest,
+        manifest: finalManifest,
         results,
         summary: summarizeResults(results, durationMs),
     };

@@ -540,7 +540,7 @@ By default every run is saved to `<runsDir>/<runId>/`:
 
 Run ids are UTC-stamped with a random suffix. Writes are atomic (temp file + rename). `run.json` contains no API keys, but it does include transcripts, diffs and check output as reported by the agents and commands, so treat saved runs as potentially sensitive.
 
-Runs saved by v0.2 have `schemaVersion: 2` and a `manifest`: the effective config (auth header values redacted), a `configHash` over config plus resolved tasks, and every task definition (prompt, setup, checks, protect, tags, golden patch and the original repo revision). That makes a saved run auditable even if the task files change later.
+Runs saved by v0.3 have `schemaVersion: 3` and a `manifest` with three reproducibility fingerprints: `suiteFingerprint` (effective repo content — tracked changes, untracked files and fixtures — plus base revision, dirty flag, resolved tasks, golden patch hash and suite config), `environmentFingerprint` (OS, architecture, release, Node.js, Git, EvalForge version and detected lockfile hashes) and `agentFingerprints` (per selected agent: provider, requested model, generation parameters, redacted adapter config, adapter version, `cliVersion` and provider-reported model metadata). The manifest also keeps the redacted effective config, `configHash`, every task definition and the sanitized repository/environment/agent details. Secrets are redacted before hashing and saving. Changing only the model or agent configuration changes the agent fingerprint but not the suite fingerprint. Runs saved by v0.2 (`schemaVersion: 2`) keep only `configHash`, config and tasks, and v0.1 runs have no manifest; both keep loading and rendering without the new fields.
 
 The HTML report is a single static file with inline CSS, an inline enhancement script and a JSON data island (`<script type="application/json" id="evalforge-run">`) and **no external requests, fonts or scripts**. It ships dark and light themes (follows `prefers-color-scheme`, with a toggle that remembers your choice), and it stays readable with JavaScript disabled. It includes:
 
@@ -549,10 +549,10 @@ The HTML report is a single static file with inline CSS, an inline enhancement s
 - **Leaderboard:** agents ranked by pass rate, with per-task pass badges, **Agent time** and **Total time** as separate columns, tokens in/out and estimated cost.
 - **pass@k:** shown when agents ran more than one trial per task.
 - **Task coverage:** each task with tags and which agents solved it.
-- **Run manifest:** the config hash and, per task, its prompt, setup commands, checks and protected paths.
+- **Run manifest:** the config, suite and environment hashes, per-repo revision/dirty/content hash, lockfile hashes, agent fingerprints with provider-reported model metadata, and per task its prompt, setup commands, checks, protected paths and golden patch hash (v0.2 runs show only the legacy config hash and task definitions).
 - **Trial details:** a sticky toolbar (search across tasks, paths, checks and transcripts; filter by status, agent or task; expand/collapse all; press `/` to focus search) over collapsible per-agent sections with every trial: status, failure reason, per-phase timing chips and a stacked timing bar, checks (command, exit code, duration, captured output), diff stats with collapsible unified patches per changed file and transcript.
 
-Runs saved before v0.2 have no per-phase timings, manifest or diff patches; their reports still render, with `—` in the Agent time column, no timing bar, no timing overview and no manifest panel.
+Runs saved before v0.2 have no per-phase timings, manifest or diff patches; their reports still render, with `—` in the Agent time column, no timing bar, no timing overview and no manifest panel. For v0.2 runs the manifest panel omits fingerprints that did not exist yet; `runs --json` returns `null` for missing fingerprints and the `runs` table prints `-`.
 
 Every dynamic value (agent names, task names, diffs, transcripts, errors, check output) is HTML-escaped — including the trial search index — and the embedded JSON escapes `<` (plus the U+2028/U+2029 line separators), so it cannot close its `<script>` block. Reports can be shared as files or published as static artifacts.
 
@@ -687,7 +687,7 @@ Main exports:
 | `createSandbox`, `restoreBaselinePaths`, `getDiffStats`, `commitBaseline` | Sandbox lifecycle primitives. |
 | `verifyTasks` | Verify every task in a sandbox: setup, golden patch and checks. |
 | `compareRuns`, `formatComparison` | Compare two `RunResult`s and render the comparison. |
-| `buildRunManifest` | Build the redacted, hashable run manifest. |
+| `buildRunManifest`, `applyReportedAgentMetadata` | Build the redacted, fingerprintable run manifest and merge provider-reported model metadata. |
 | `saveRun`, `loadRun`, `listRuns`, `getLatestRun`, `runDir`, `writeFileAtomic`, `isSafeRunId` | Run storage. |
 | `renderReport` | Build the self-contained HTML report. |
 | `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable` | Console rendering. |
@@ -695,7 +695,7 @@ Main exports:
 | `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, … | Zod schemas for config and tasks. |
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI and scaffolding. |
 
-Types: `RunResult`, `RunManifest`, `RunManifestTask`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … See `dist/index.d.ts` for the complete surface.
+Types: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `RunComparison`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … See `dist/index.d.ts` for the complete surface.
 
 ---
 
@@ -734,7 +734,7 @@ examples/real-world/  Three-task benchmark built from two public repositories
 tsconfig.test.json    Typechecks the test suite (used by `npm run typecheck`)
 ```
 
-The test suite covers the file tools and path escapes (including symlink escapes), adapter contracts against a local mock chat-completions server (tool loop, usage/cost, errors, timeouts, `maxSteps`), config/task validation, pass@k, storage safety, report escaping and data-island integrity, the anti-cheat `protect` restore (including batched restore), per-phase timings, diff-before-checks ordering, live progress rendering, `--quiet`, legacy runs without timings, task verification, run comparison, the run manifest, and the full CLI workflow (`init → validate → run → runs → compare → report`).
+The test suite covers the file tools and path escapes (including symlink escapes), adapter contracts against a local mock chat-completions server (tool loop, usage/cost, errors, timeouts, `maxSteps`, reported model metadata), config/task validation, pass@k, storage safety, report escaping and data-island integrity, the anti-cheat `protect` restore (including batched restore), per-phase timings, diff-before-checks ordering, live progress rendering, `--quiet`, legacy runs without timings, task verification, run comparison, the run manifest and reproducibility fingerprints (dirty trees, untracked files, golden patches, lockfiles, agent changes and secret redaction), and the full CLI workflow (`init → validate → run → runs → compare → report`).
 
 See [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) for deeper guides:
 
