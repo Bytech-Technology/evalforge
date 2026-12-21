@@ -715,10 +715,11 @@ npm test                   # Vitest suite (unit + end-to-end + CLI)
 npm run test:coverage      # same suite with V8 coverage and enforced thresholds
 npm run lint               # oxlint (warnings are errors)
 npm run bench              # synthetic sandbox/diff benchmark (docs/performance.md)
+npm run smoke:pack         # pack, inspect and install the tarball in a clean consumer project
 npm pack --dry-run         # inspect the published tarball contents
 ```
 
-`npm pack` / `npm publish` rebuild `dist/` first (`prepack`), and `npm publish` also runs lint, build and typecheck (`prepublishOnly`). CI runs lint, typecheck, tests, coverage thresholds, the tarball smoke test, CodeQL and weekly Dependabot updates.
+`npm pack` / `npm publish` rebuild `dist/` first (`prepack`), and `npm publish` runs the full gate (`prepublishOnly`: lint, typecheck, the coverage suite with enforced thresholds, build and `smoke:pack`). `npm run smoke:pack` packs the tarball into a throwaway directory, asserts it ships only runtime files (no `src/`, tests, scripts or internal roadmap), installs it in a clean consumer project and exercises `--version`, `init`, `validate --verify`, `run`, `runs`, `compare`, `report` and the programmatic API. CI runs the same script on Linux and Windows, plus lint, typecheck, tests, coverage thresholds, CodeQL and weekly Dependabot updates.
 
 Project layout:
 
@@ -732,6 +733,7 @@ src/
   report/             Self-contained HTML report, comparison and console rendering, live progress
   utils/              Process execution, formatting, logging, errors
 scripts/bench.ts      Synthetic sandbox/restore/diff benchmark behind `npm run bench`
+scripts/smoke-pack.ts Tarball smoke test behind `npm run smoke:pack` and `npm publish`
 tests/                Vitest suites: unit, adapters (HTTP mock server), sandbox, progress, verify, compare, e2e, CLI
 docs/                 Guides: writing tasks, adapters, security model, performance, comparing runs
 examples/real-world/  Three-task benchmark built from two public repositories

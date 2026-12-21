@@ -715,10 +715,11 @@ npm test                   # suite de Vitest (unitarios + end-to-end + CLI)
 npm run test:coverage      # la misma suite con cobertura V8 y umbrales obligatorios
 npm run lint               # oxlint (los warnings son errores)
 npm run bench              # benchmark sintético de sandbox/restore/diff (docs/performance.md)
+npm run smoke:pack         # empaquetar, inspeccionar e instalar el tarball en un proyecto limpio
 npm pack --dry-run         # inspeccionar el contenido del tarball publicado
 ```
 
-`npm pack` / `npm publish` recompilan `dist/` primero (`prepack`), y `npm publish` además corre lint, build y typecheck (`prepublishOnly`). CI corre lint, typecheck, tests, umbrales de cobertura, el smoke test del tarball, CodeQL y actualizaciones semanales de Dependabot.
+`npm pack` / `npm publish` recompilan `dist/` primero (`prepack`), y `npm publish` corre la compuerta completa (`prepublishOnly`: lint, typecheck, la suite con cobertura y umbrales obligatorios, build y `smoke:pack`). `npm run smoke:pack` empaqueta el tarball en un directorio temporal, verifica que sólo incluya archivos de runtime (nada de `src/`, tests, scripts ni el roadmap interno), lo instala en un proyecto consumidor limpio y ejercita `--version`, `init`, `validate --verify`, `run`, `runs`, `compare`, `report` y la API programática. CI corre el mismo script en Linux y Windows, además de lint, typecheck, tests, umbrales de cobertura, CodeQL y actualizaciones semanales de Dependabot.
 
 Estructura del proyecto:
 
@@ -732,6 +733,7 @@ src/
   report/             Reporte HTML autocontenido, comparación y consola, progreso en vivo
   utils/              Ejecución de procesos, formato, logging, errores
 scripts/bench.ts      Benchmark sintético de sandbox/restore/diff detrás de `npm run bench`
+scripts/smoke-pack.ts Smoke test del tarball detrás de `npm run smoke:pack` y `npm publish`
 tests/                Suites de Vitest: unitarios, adaptadores (servidor HTTP mock), sandbox, progreso, verify, compare, e2e, CLI
 docs/                 Guías: escritura de tareas, adaptadores, modelo de seguridad, performance, comparación de runs
 examples/real-world/  Benchmark de tres tareas sobre dos repositorios públicos

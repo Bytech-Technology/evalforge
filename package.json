@@ -45,6 +45,7 @@
   "files": [
     "dist",
     "docs",
+    "!docs/backlog.md",
     "README.md",
     "README.es.md",
     "CHANGELOG.md",
@@ -62,8 +63,9 @@
     "lint": "oxlint --deny-warnings src tests scripts",
     "test:watch": "vitest",
     "bench": "tsx scripts/bench.ts",
+    "smoke:pack": "tsx scripts/smoke-pack.ts",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run lint && npm run build && npm run typecheck"
+    "prepublishOnly": "npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run smoke:pack"
   },
   "dependencies": {
     "commander": "^15.1.0",

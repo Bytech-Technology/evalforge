@@ -91,8 +91,8 @@ Use clear commit messages (`feat:`, `fix:`, `docs:`, `test:`, `chore:`). Keep un
 ## Releasing (maintainers)
 
 1. Update `version` in `package.json` and add a `CHANGELOG.md` entry.
-2. Run `npm ci`, `npm run build`, `npm run typecheck`, `npm test` and `npm pack --dry-run`.
-3. Publish with `npm publish --access public` (requires `npm login`), or publish a GitHub release and let the `Publish` workflow use the `NPM_TOKEN` secret.
+2. Run `npm ci` and `npm run smoke:pack` to pack the tarball and exercise it in a clean consumer project.
+3. Publish with `npm publish --access public` (requires `npm login`), or publish a GitHub release and let the `Publish` workflow use the `NPM_TOKEN` secret. `npm publish` runs the `prepublishOnly` gate automatically (lint, typecheck, coverage thresholds, build and `smoke:pack`), so a failing check aborts the publish.
 4. Verify with `npm view evalforge-cli` and a clean `npm install -g evalforge-cli`.
 
 Never commit an npm token or publish from a machine whose working tree contains secrets.

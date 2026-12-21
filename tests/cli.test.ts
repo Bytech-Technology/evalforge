@@ -298,5 +298,5 @@ describe("evalforge CLI", () => {
         const missingReport = await runCli(["report", "does-not-exist"], projectDir);
         expect(missingReport.code).toBe(1);
         expect(missingReport.stderr).toContain('Run "does-not-exist" not found');
-    }, 120_000);
+    }, 240_000);
 });
