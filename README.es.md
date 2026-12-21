@@ -663,7 +663,7 @@ const run = await runSuite({
     tags: ["bugfix"],
     trials: 3,
     concurrency: 4,
-    version: "0.2.0",
+    version: "0.3.0",
     onProgress(event) {
         if (event.type === "trial:done") {
             const { agent, taskId, trial, passed, durationMs } = event.trial;
@@ -755,7 +755,7 @@ Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) par
 
 ## Limitaciones y hoja de ruta
 
-Alcance actual (v0.2):
+Alcance actual (v0.3):
 
 - Adaptadores: `oracle`, `noop`, `command`, `openai`. Los adaptadores personalizados son posibles a través de la API programática (`AgentAdapter`), pero todavía no se cargan automáticamente desde la configuración.
 - El adaptador `openai` es un loop mínimo de agente con herramientas de archivos (cuatro herramientas, sin shell), no un agente de programación completo con terminal; para agentes con terminal usá `command`.

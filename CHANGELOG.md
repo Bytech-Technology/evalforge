@@ -2,7 +2,9 @@
 
 All notable changes to EvalForge are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.0 - 2026-12-21
+
+Reproducibility, suite-aware comparison and a gated publish pipeline.
 
 ### Security
 
@@ -20,6 +22,7 @@ All notable changes to EvalForge are documented in this file. The format follows
 - **Tarball smoke test (P2-D)**: `npm run smoke:pack` (`scripts/smoke-pack.ts`) builds and packs the tarball into a throwaway directory, asserts that only runtime files are shipped (every `src/` module has its `dist/` `.js` and `.d.ts`; no `src/`, tests, scripts, CI config, `.evalforge/` or `docs/backlog.md`), installs the tarball in a clean consumer project and exercises `--version`, `init`, `validate --verify`, `run` (oracle + noop), `runs`, `compare`, `report` and the programmatic API. The CI `package` job runs the same script on Linux and Windows, replacing the inline bash smoke test.
 - **Tarball contents**: the internal `docs/backlog.md` is excluded from the published package through the `files` field in `package.json`.
 - **Test reliability**: the end-to-end CLI workflow test timeout was raised from 120s to 240s; it runs about twenty child processes and could exceed 120s on slower Windows machines when the publish gate runs the full coverage suite.
+- **Version 0.3.0** in `package.json`, CLI `--version`, HTML reports and the environment fingerprint.
 
 ## 0.2.0 - 2026-12-18
 

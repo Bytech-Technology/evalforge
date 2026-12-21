@@ -1,6 +1,6 @@
 {
   "name": "evalforge-cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "EvalForge — local benchmark harness for coding agents: reproducible tasks, sandboxed runs, pass/fail checks, and shareable HTML reports.",
   "homepage": "https://github.com/Bytech-Technology/evalforge#readme",
   "repository": {

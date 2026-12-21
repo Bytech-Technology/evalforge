@@ -663,7 +663,7 @@ const run = await runSuite({
     tags: ["bugfix"],
     trials: 3,
     concurrency: 4,
-    version: "0.2.0",
+    version: "0.3.0",
     onProgress(event) {
         if (event.type === "trial:done") {
             const { agent, taskId, trial, passed, durationMs } = event.trial;
@@ -755,7 +755,7 @@ See [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) for
 
 ## Limitations and roadmap
 
-Current scope (v0.2):
+Current scope (v0.3):
 
 - Adapters: `oracle`, `noop`, `command`, `openai`. Custom adapters are possible through the programmatic API (`AgentAdapter`) but not yet auto-loaded from config.
 - The `openai` adapter is a minimal file-tool agent loop (four tools, no shell), not a full coding agent with a terminal; for terminal-capable agents use `command`.
