@@ -153,6 +153,8 @@ evalforge run -a my-agent -t fix-slugify -n 3
 
 [`examples/real-world/`](https://github.com/Bytech-Technology/evalforge/tree/main/examples/real-world) is a three-task suite built from the **committed public state** of two real projects: a static site build ([ML_website](https://github.com/Bytech-Technology/ML_website)) and an Express + EJS app ([toolBox](https://github.com/Bytech-Technology/toolBox)). The tasks cover config validation and unresolved build tokens, accent-insensitive search in a real browser UI (rendered EJS + jsdom), and Express route resolution. Each task has a golden patch, protected checks and behavioral assertions.
 
+The dataset has its own repository: [`Bytech-Technology/evalforge-benchmarks`](https://github.com/Bytech-Technology/evalforge-benchmarks) is the canonical home of the growing benchmark dataset (seed `v0.1.0` with these three tasks, target 30 tasks). `examples/real-world/` stays as the self-contained three-task demo shipped with the harness.
+
 The recorded v0.2.0 run on 2026-12-18 (1 trial per task, 300s timeout) against two free OpenCode models:
 
 | Agent | Passed | Avg trial time | Avg agent time | Evidence |
