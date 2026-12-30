@@ -140,7 +140,8 @@ describe("command adapter", () => {
             command: process.execPath,
             args: [
                 "-e",
-                "const line = 'x'.repeat(120); for (let i = 0; i < 6000; i++) console.log(line); console.error('Error: Free usage limit reached (429)'); process.exit(1);",
+                // exitCode (not process.exit) lets Node flush the ~700 KB of stdout on POSIX pipes too.
+                "const line = 'x'.repeat(120); for (let i = 0; i < 6000; i++) console.log(line); console.error('Error: Free usage limit reached (429)'); process.exitCode = 1;",
             ],
         });
         const outcome = await adapter.run(context(workdir));
