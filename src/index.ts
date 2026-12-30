@@ -13,11 +13,14 @@ export {
     checkSchema,
     commandAgentSchema,
     configSchema,
+    DEFAULT_QUOTA_PATTERN,
     DEFAULT_RUNTIME,
     formatZodError,
     isSafeRelativePathspec,
     openaiAgentSchema,
     pricingSchema,
+    quotaPolicySchema,
+    quotaProbeSchema,
     resolveRuntimeDefaults,
     taskSchema,
     type AgentConfig,
@@ -27,10 +30,20 @@ export {
     type EvalForgeConfig,
     type OpenAiAgentConfig,
     type PricingConfig,
+    type QuotaPolicyConfig,
+    type QuotaProbeConfig,
     type RuntimeDefaults,
     type TaskDefinition,
 } from "./config/schema.js";
 export { runSuite, type RunSuiteOptions, type RunnerEvent } from "./core/runner.js";
+export {
+    compileQuotaPattern,
+    findQuotaMatch,
+    quotaOutputText,
+    runQuotaProbe,
+    type QuotaMatch,
+    type QuotaProbeResult,
+} from "./core/quota.js";
 export { computePassAtK, passAtK, summarizeResults } from "./core/stats.js";
 export { summarizeCost, trialCost, type TrialCost } from "./core/cost.js";
 export {
@@ -62,25 +75,37 @@ export {
 } from "./core/manifest.js";
 export { verifyTasks, type VerifyTaskResult } from "./core/verify.js";
 export {
+    checkpointPath,
+    deleteCheckpoint,
+    getLatestResumableRun,
     getLatestRun,
     isSafeRunId,
+    listResumableRuns,
     listRuns,
+    loadCheckpoint,
     loadRun,
     runDir,
     saveRun,
+    writeCheckpoint,
     writeFileAtomic,
+    type ResumableRunInfo,
     type SavedRunInfo,
 } from "./core/storage.js";
+export { isDeferredTrial } from "./core/types.js";
 export type {
     AgentSummary,
     CostCoverage,
     CostSummary,
+    RunCheckpoint,
     RunManifest,
     RunManifestAgentInfo,
     RunManifestEnvironment,
     RunManifestLockfile,
     RunManifestRepo,
     RunManifestTask,
+    RunPauseInfo,
+    RunPauseReason,
+    RunPlan,
     RunResult,
     RunSummary,
     TrialPhase,

@@ -54,6 +54,12 @@ Details:
   different agents or task filters changes the denominator. Keep the filters identical when the
   number has to be comparable. When `benchmarkChanged` is `true`, read this delta as informational
   only.
+- **Deferred attempts are never compared.** Trials with `status: "deferred"` (aborted by a `quota`
+  policy and retried later) are excluded from both sides: pass rate, pass@k, cost, tokens, errors,
+  per-agent rows and per-task statuses only look at scored (`passed`/`failed`) trials, and an agent
+  whose only attempts were deferred gets no row. A completed run stores those attempts in the
+  optional `deferredAttempts` history (shown only in the HTML report), so two runs with the same
+  scored results compare identically even if one needed quota pauses or resumes (`resumedTimes`).
 - **Avg agent time** uses `timings.agentMs`, so harness overhead (sandbox copy, setup, checks) is not
   attributed to the model. Runs saved before v0.2 show `—` for this column.
 - **Per-task statuses** are computed per `agent × task`: `improved`, `regressed`, `same`, `added`
@@ -200,6 +206,18 @@ loading with the fields they had, and v0.1 runs (`schemaVersion: 1`) have no man
   with their reported model metadata and a per-task definition with `goldenPatchHash`. `run --json`
   includes the full manifest; `evalforge runs` shows short Suite and Env fingerprints and
   `runs --json` exposes `suiteFingerprint`, `environmentFingerprint` and `agentFingerprints`.
+
+### Resumable runs and checkpoints (v0.4+)
+
+A run started with the CLI (or `checkpoint: true` in the API) persists an incremental
+`checkpoint.json` in its run folder after every scored trial and only writes `run.json` once every
+planned trial is complete; `--limit N` pauses after the next N open tasks and `--resume [runId]`
+continues the same run. Paused runs are not listed by `runs --json`, `report` or `compare` (there is
+no `run.json` yet), and `--resume` refuses to continue when `suiteFingerprint` changed. Completed
+runs stay `schemaVersion: 3`: `resumedTimes`, `pause` and `deferredAttempts` are optional additions
+that older tools ignore, and v1/v2/v3 runs keep loading, comparing and rendering unchanged. See the
+README's [Long runs](https://github.com/Bytech-Technology/evalforge#long-runs-batches-resume-and-quota)
+section for the full workflow.
 
 ### Full diffs
 

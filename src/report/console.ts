@@ -1,7 +1,7 @@
 import pc from "picocolors";
 import { summarizeCost } from "../core/cost.js";
 import { computePassAtK } from "../core/stats.js";
-import type { CostSummary, RunResult, TrialResult } from "../core/types.js";
+import { isDeferredTrial, type CostSummary, type RunResult, type TrialResult } from "../core/types.js";
 import {
     formatCostValue,
     formatDuration,
@@ -45,7 +45,12 @@ export function trialFailureReason(trial: TrialResult): string | null {
 
 /** Líneas coloreadas que resumen un trial para la consola. */
 export function formatTrialLines(trial: TrialResult): string[] {
-    const badge = trial.passed ? pc.green("PASS") : pc.red("FAIL");
+    const deferred = isDeferredTrial(trial);
+    const badge = deferred
+        ? pc.yellow("DEFERRED")
+        : trial.passed
+          ? pc.green("PASS")
+          : pc.red("FAIL");
     const parts = [
         badge,
         pc.bold(trial.agent),
@@ -68,7 +73,7 @@ export function formatTrialLines(trial: TrialResult): string[] {
     if (!trial.passed) {
         const reason = trialFailureReason(trial);
         if (reason) {
-            lines.push(`     ${pc.red("reason:")} ${reason}`);
+            lines.push(`     ${deferred ? pc.yellow("reason:") : pc.red("reason:")} ${reason}`);
         }
     }
     if (trial.sandboxPath) {
@@ -94,7 +99,10 @@ export function buildConsoleLeaderboard(run: RunResult): AgentRow[] {
     const agents = [...new Set([...(run.agents ?? []), ...run.results.map((trial) => trial.agent)])];
     const rows: AgentRow[] = agents.map((agent) => {
         const summary = run.summary?.agents.find((item) => item.agent === agent);
-        const trials = run.results.filter((trial) => trial.agent === agent);
+        // Deferred attempts (quota/rate limit) are never scored or counted as errors.
+        const trials = run.results.filter(
+            (trial) => trial.agent === agent && !isDeferredTrial(trial),
+        );
         const passed = trials.filter((trial) => trial.passed).length;
         const hasTokens = trials.some((trial) => trial.agentOutcome?.tokens !== undefined);
         const cost = summarizeCost(trials);
@@ -168,10 +176,16 @@ export function formatRunSummary(run: RunResult): string {
         rows,
         ["left", "right", "right", "right", "right", "right", "right"],
     );
-    const total = run.summary?.totalTrials ?? run.results.length;
-    const passed = run.summary?.passedTrials ?? run.results.filter((trial) => trial.passed).length;
-    const cost = summarizeCost(run.results);
-    const header = `${passed}/${total} trials passed (${formatPercent(total > 0 ? passed / total : 0)}) in ${formatDuration(run.durationMs)} · cost ${formatCostValue(cost)}`;
+    const scored = run.results.filter((trial) => !isDeferredTrial(trial));
+    const total = run.summary?.totalTrials ?? scored.length;
+    const passed = run.summary?.passedTrials ?? scored.filter((trial) => trial.passed).length;
+    const cost = summarizeCost(scored);
+    const deferredCount = run.deferredAttempts?.length ?? 0;
+    const deferredNote =
+        deferredCount > 0
+            ? ` · ${deferredCount} deferred attempt${deferredCount === 1 ? "" : "s"} (not scored)`
+            : "";
+    const header = `${passed}/${total} trials passed (${formatPercent(total > 0 ? passed / total : 0)}) in ${formatDuration(run.durationMs)} · cost ${formatCostValue(cost)}${deferredNote}`;
     const withPassAtK = buildConsoleLeaderboard(run).filter((row) => row.passAtK.length > 1);
     const lines = [`${pc.bold("Summary")} ${pc.dim("·")} ${header}`, table];
     if (withPassAtK.length > 0) {

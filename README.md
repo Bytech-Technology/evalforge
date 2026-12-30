@@ -55,6 +55,7 @@ Prefer the current directory? `npx evalforge-cli init` (without a directory argu
 - [Agents](#agents)
 - [CLI reference](#cli-reference)
 - [Reports and saved runs](#reports-and-saved-runs)
+- [Long runs: batches, resume and quota](#long-runs-batches-resume-and-quota)
 - [Comparing runs and CI gates](#comparing-runs-and-ci-gates)
 - [Security and isolation model](#security-and-isolation-model)
 - [Programmatic API](#programmatic-api)
@@ -241,6 +242,8 @@ agents:
   my-agent:
     adapter: openai
     model: gpt-4.1-mini
+    quota:                       # optional, every adapter supports it (see Agents)
+      mode: stop
 ```
 
 **Timeout precedence for the agent:** `--timeout` (CLI) → `task.timeoutSec` → agent `timeoutSec` → `defaults.timeoutSec` → 300 s.
@@ -379,7 +382,7 @@ Notes:
 - Arguments are passed without a shell and are escaped correctly, including on Windows `.cmd` shims. Prompts containing `&`, `|`, `<`, `>` or quotes are safe.
 - **Windows:** `npm`-installed CLIs run through a `.cmd` shim, and `cmd.exe` cannot receive arguments containing line breaks. Keep task prompts on one line (YAML `prompt: >-`) or wrap the CLI in a script; see [the adapter guide](https://github.com/Bytech-Technology/evalforge/blob/main/docs/adapters.md#windows-cmd-shims-and-line-breaks).
 - The process runs with its stdin closed, so the agent must run non-interactively (for example with auto-approval flags). Use the agent's non-interactive mode.
-- stdout and stderr are captured (capped at 512 KB each) and become the trial transcript; long-running processes and their child processes are killed on timeout.
+- stdout and stderr are captured (capped at 512 KB each) and become the trial transcript; long-running processes and their child processes are killed on timeout. Long output is truncated keeping the head and the tail, and the last 500 characters of stderr (or stdout) are kept as `agentOutcome.outputTail` and appended to `error` as `Output tail:` on failures and timeouts, so quota/rate-limit messages at the end of a log stay visible.
 - Non-zero exit codes are reported as `error` with the exit code and signal; zero is `completed`.
 
 Below are common patterns. Check each tool's current flags, and remember that the agent must be allowed to edit files inside the sandbox without prompting.
@@ -472,6 +475,49 @@ How the loop works:
 
 The transcript lists each step concisely (`[step 1] tool read_file src/text.js -> ok`, `[step 2] assistant: …`, `[final] …`), and the full run JSON is what powers the HTML report.
 
+### Quota and rate-limit policy (all adapters)
+
+Long benchmarks against free tiers or rate-limited APIs get interrupted mid-run. Any agent — `command`, `openai`, `oracle` or `noop` — accepts an optional `quota` block that recognizes rate-limit outcomes and decides what to do with them:
+
+```yaml
+agents:
+  opencode-free:
+    adapter: command
+    command: opencode
+    args: ["run", "--auto", "--model", "opencode/deepseek-v4.1-flash-free", "{prompt}"]
+    timeoutSec: 300
+    quota:
+      pattern: 'free[-_. ]?(?:usage[-_. ]?)?limit|quota|rate[ _-]?limit|too many requests|\b429\b'  # default
+      flags: "i"                 # default
+      mode: wait                 # stop (default) | wait
+      cooldownSec: 60            # default 60: pause between probes/retries in wait mode
+      maxWaitSec: 1800           # optional: stop waiting and pause the run after this budget
+      probe:                     # optional: exits 0 once the limit is gone (runs in the project root)
+        command: opencode
+        args: ["run", "--auto", "--model", "opencode/deepseek-v4.1-flash-free", "Reply with exactly: OK"]
+        timeoutSec: 150
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `pattern` | `DEFAULT_QUOTA_PATTERN` (see above) | Regular expression matched against the failed agent outcome. Must compile. |
+| `flags` | `"i"` | RegExp flags (for example `"i"`, `"im"`). Invalid flags are rejected by `validate`. |
+| `mode` | `"stop"` | `stop` pauses the run as soon as a quota outcome is seen; `wait` sleeps, probes and retries the trial. |
+| `cooldownSec` | `60` | Seconds to sleep before each probe/retry in `wait` mode. |
+| `maxWaitSec` | unset | Optional upper bound for total waiting per deferred trial in `wait` mode; when exhausted the run pauses instead of retrying forever. |
+| `probe` | unset | Optional `{ command, args, timeoutSec }` (defaults `args: []`, `timeoutSec: 60`). Exit code `0` means the quota recovered. |
+
+How it behaves:
+
+- Only outcomes with status `error` (non-zero exit, or an adapter error) are checked; completed or timed-out trials never become quota events. The pattern is matched against `outputTail`, then `error`, then the transcript. Zero-length matches are ignored, so a permissive pattern such as `x*` cannot defer everything.
+- A matched attempt is **deferred**: the trial is not graded (no protected-path restore, diff or checks run), gets `status: "deferred"` and is never counted as a failure. Deferred attempts are excluded from pass rate, pass@k, cost, tokens and error counts, kept as history in `deferredAttempts` and listed separately in reports. On resume or retry the same trial runs again; a later pass is what counts.
+- `mode: stop` saves the checkpoint and pauses the run (exit code `3`). In-flight trials finish first. The deferred trial stays pending and is retried by `evalforge run --resume`.
+- `mode: wait` takes a per-agent FIFO lock (so parallel trials of the same agent do not stampede the quota while a probe is running), sleeps `cooldownSec`, runs `probe` when configured (a failed probe keeps waiting), then retries the same trial. When `maxWaitSec` is exhausted the run pauses with `waitBudgetExhausted: true`, again leaving the trial pending for `--resume`.
+- In `wait` mode a zero `cooldownSec` requires a `probe` or `maxWaitSec`; the config schema rejects it so a missing probe cannot spin in a hot loop.
+- Without a `quota` block, nothing changes: a non-zero exit is just a normal failed trial.
+
+A complete OpenCode free-tier recipe — including the wrapper used to isolate state and the probe command — lives in the [evalforge-benchmarks repository](https://github.com/Bytech-Technology/evalforge-benchmarks). See [Long runs: batches, resume and quota](#long-runs-batches-resume-and-quota) for how checkpoints and `--resume` interact with quota pauses.
+
 ---
 
 ## CLI reference
@@ -503,15 +549,21 @@ All commands accept `-c, --config <path>` to point at a config file (otherwise E
 | `--keep-sandboxes` | Keep sandbox directories for debugging; paths are recorded on each trial and printed under its result line. |
 | `--quiet` | Hide live progress (`START` lines / live TTY line). Trial results, the summary and save paths are still printed. |
 | `--json` | Print only the full run result JSON to stdout (progress output is suppressed). |
-| `--report <path>` | Write the HTML report to a custom path (in addition to the default copy in the run folder). |
-| `--no-save` | Do not save the run to `runsDir` (no folder is created; `--report` still works). |
+| `--report <path>` | Write the HTML report to a custom path (in addition to the default copy in the run folder). Ignored while the run is paused. |
+| `--resume [runId]` | Continue an incomplete run from its checkpoint (default: the most recent resumable run). Uses the saved plan; cannot be combined with `-a`, `-t`, `--tag`, `-n` or `--no-save`. |
+| `--limit <count>` | Process only the next N tasks that still have pending trials, then pause with a resumable checkpoint (works with `--resume` too). |
+| `--no-save` | Do not save the run to `runsDir` (no folder is created, no checkpoint is written; `--report` still works when the run completes). |
 | `--open` | Open the HTML report in the default browser when the run finishes. |
 
-Exit code is `0` when the run completes, even if trials fail — EvalForge is a benchmark, not a pass/fail gate. It exits `1` when the run cannot be performed: missing or invalid config, unknown agent/task, no tasks matched, invalid options, or I/O failures.
+Exit codes:
+
+- `0` — the run completed, even if trials failed; EvalForge is a benchmark, not a pass/fail gate.
+- `3` — the run is incomplete but still pending work: `--limit` reached its batch or a `quota` policy paused it. With saving enabled the checkpoint is stored and the output says how to resume (`evalforge run --resume <runId>`); `--json` prints the partial result including `pause`.
+- `1` — the run cannot be performed: missing or invalid config, unknown agent/task, no tasks matched, invalid or conflicting options, an integrity problem on resume, or I/O failures.
 
 ### `evalforge runs`
 
-Lists saved runs with start time (UTC), agents, number of trials, passed trials, duration and total cost with coverage (`N/M` trials with cost; `—` for unknown). `--json` prints metadata for each run, newest first.
+Lists saved runs with start time (UTC), agents, number of trials, passed trials, duration and total cost with coverage (`N/M` trials with cost; `—` for unknown). Incomplete runs with a checkpoint are listed below the table (completed trials, agents and why they paused); `--json` still prints only the completed runs, newest first.
 
 ### `evalforge compare <base> [candidate]`
 
@@ -536,11 +588,12 @@ By default every run is saved to `<runsDir>/<runId>/`:
 ```text
 .evalforge/runs/
 └── 20261218-012355-c25f/
-    ├── run.json      # complete run: manifest, every trial, checks, diff patches, transcript, tokens, cost
-    └── report.html   # self-contained HTML report (also regenerable with `evalforge report`)
+    ├── run.json        # complete run: manifest, every trial, checks, diff patches, transcript, tokens, cost
+    ├── report.html     # self-contained HTML report (also regenerable with `evalforge report`)
+    └── checkpoint.json # only while incomplete: plan, completed + deferred trials, pause info (v0.4+)
 ```
 
-Run ids are UTC-stamped with a random suffix. Writes are atomic (temp file + rename). `run.json` contains no API keys, but it does include transcripts, diffs and check output as reported by the agents and commands, so treat saved runs as potentially sensitive.
+Run ids are UTC-stamped with a random suffix. Writes are atomic (temp file + rename). `run.json` contains no API keys, but it does include transcripts, diffs and check output as reported by the agents and commands, so treat saved runs as potentially sensitive. While a run is incomplete only `checkpoint.json` exists; once every planned trial has a scored result the checkpoint is deleted as `run.json` and `report.html` are written. See [Long runs: batches, resume and quota](#long-runs-batches-resume-and-quota).
 
 Runs saved by v0.3 have `schemaVersion: 3` and a `manifest` with three reproducibility fingerprints: `suiteFingerprint` (effective repo content — tracked changes, untracked files and fixtures — plus base revision, dirty flag, resolved tasks, golden patch hash and suite config), `environmentFingerprint` (OS, architecture, release, Node.js, Git, EvalForge version and detected lockfile hashes) and `agentFingerprints` (per selected agent: provider, requested model, generation parameters, redacted adapter config, adapter version, `cliVersion` and provider-reported model metadata). The manifest also keeps the redacted effective config, `configHash`, every task definition and the sanitized repository/environment/agent details. Secrets are redacted before hashing and saving. Changing only the model or agent configuration changes the agent fingerprint but not the suite fingerprint. Runs saved by v0.2 (`schemaVersion: 2`) keep only `configHash`, config and tasks, and v0.1 runs have no manifest; both keep loading and rendering without the new fields.
 
@@ -553,6 +606,7 @@ The HTML report is a single static file with inline CSS, an inline enhancement s
 - **Task coverage:** each task with tags and which agents solved it.
 - **Run manifest:** the config, suite and environment hashes, per-repo revision/dirty/content hash, lockfile hashes, agent fingerprints with provider-reported model metadata, and per task its prompt, setup commands, checks, protected paths and golden patch hash (v0.2 runs show only the legacy config hash and task definitions).
 - **Trial details:** a sticky toolbar (search across tasks, paths, checks and transcripts; filter by status, agent or task; expand/collapse all; press `/` to focus search) over collapsible per-agent sections with every trial: status, failure reason, per-phase timing chips and a stacked timing bar, checks (command, exit code, duration, captured output), diff stats with collapsible unified patches per changed file and transcript.
+- **Deferred attempts (v0.4+):** when a quota policy deferred an attempt, the report shows a separate **Deferred attempts** panel (with a `DEFERRED` pill and the matched quota message) and the header notes how many times the run was resumed. Deferred attempts never appear as `FAIL` and do not affect any metric.
 
 Runs saved before v0.2 have no per-phase timings, manifest or diff patches; their reports still render, with `—` in the Agent time column, no timing bar, no timing overview and no manifest panel. For v0.2 runs the manifest panel omits fingerprints that did not exist yet; `runs --json` returns `null` for missing fingerprints and the `runs` table prints `-`.
 
@@ -575,6 +629,57 @@ pass@k
   oracle                 pass@1 100.0% · pass@2 100.0% · pass@3 100.0%
   noop                   pass@1 0.0% · pass@2 0.0% · pass@3 0.0%
 ```
+
+---
+
+## Long runs: batches, resume and quota
+
+A long suite (many tasks × agents × trials) does not have to finish in one sitting, and a free-tier rate limit does not have to poison its results. With the default `--save`, every scored trial is persisted to `<runsDir>/<runId>/checkpoint.json`; `run.json` and `report.html` are written only when the whole plan is complete.
+
+```bash
+# Run the first 5 tasks with pending trials and pause with exit code 3
+evalforge run --limit 5
+
+# Continue the most recent incomplete run, 5 more tasks at a time
+evalforge run --resume --limit 5
+evalforge run --resume --limit 5
+
+# Finish the rest; this writes the single run.json + report.html for the whole run
+evalforge run --resume
+
+# Same, by explicit id; list completed runs and incomplete checkpoints
+evalforge run --resume 20261229-101500-ab12
+evalforge runs
+```
+
+**Batches (`--limit N`).** The run keeps its original plan (agents, tasks and trials per task). `--limit N` picks the next N tasks in that plan that still have pending trials and processes all their pending jobs. Tasks already completed are skipped; a task left half-done by a quota pause counts as one of the N and only runs its pending trials. When work remains after the batch, the run pauses with reason `limit`.
+
+**Resuming (`--resume [runId]`).** The resumed run reuses the same id, `startedAt`, manifest and plan, skips trials that already have a scored result, and merges everything into one final result in the original task → agent → trial order. Without an id it picks the most recent run that has a valid checkpoint. `startedAt` stays original; `resumedTimes` counts how many times the run was continued; `durationMs` is the active running time summed across invocations (time spent paused between invocations is not counted).
+
+**Integrity checks.** On resume EvalForge rebuilds the suite manifest and refuses to continue when `suiteFingerprint` changed (task definitions, prompts, checks, golden patches or repository content are different), when a planned task or agent no longer exists in the project, or when the checkpoint file is corrupt; a run with a `run.json` is already complete and cannot be resumed. Changing only agent settings such as the `quota` policy does not block a resume. `--resume` cannot be combined with selection flags (`-a`, `-t`, `--tag`, `-n`) or `--no-save`, since the saved plan decides what runs; `-j`, `--timeout`, `--keep-sandboxes`, `--limit`, `--report` and `--open` are allowed.
+
+**Pauses.** A run pauses when `--limit` leaves pending work or when a `quota` policy fires (see [Quota and rate-limit policy](#quota-and-rate-limit-policy-all-adapters)). In-flight trials finish and are saved before the pause. The returned `RunResult` (and the `--json` output) is the partial result with a `pause` object:
+
+```json
+{
+  "reason": "quota",
+  "mode": "stop",
+  "agent": "opencode-free",
+  "message": "Agent \"opencode-free\" hit a quota/rate limit (matched \"Free usage limit\"). Checkpoint saved; resume with: evalforge run --resume 20261229-101500-ab12",
+  "completedTrials": 42,
+  "totalTrials": 300,
+  "remainingTrials": 258,
+  "deferredTrials": 1
+}
+```
+
+`reason` is `"quota"` or `"limit"`; `waitBudgetExhausted: true` is present when `wait` mode gave up after `maxWaitSec`. No `run.json` or `report.html` is written while paused (`--report` is ignored until the run completes), and the CLI exits with code `3`.
+
+**Crash safety.** If the process is killed or the machine loses power, the last checkpoint stays on disk (one trial might have to be repeated if it was mid-flight). `evalforge runs` lists it as "in progress when interrupted" and `--resume` continues from there. The checkpoint is written atomically and serially after every scored trial; if it cannot be written the run fails with a clear error instead of silently losing progress. There is no cross-process lock: do not resume or run the same run id from two processes at the same time.
+
+**Deferred attempts.** Quota-aborted attempts are stored in `deferredAttempts` (history, never scored) and retried on `--resume` or automatically in `wait` mode. They keep `status: "deferred"`, are printed as `DEFERRED` in the console, and appear in their own **Deferred attempts** panel in the HTML report with a `Deferred` option in the status filter. `runs --json`, `compare`, pass rate, pass@k, cost, tokens and error counts ignore them.
+
+**Compatibility.** New runs are still `schemaVersion: 3`; `deferredAttempts`, `resumedTimes` and `pause` are optional fields, so existing v1/v2/v3 runs keep loading, rendering and comparing unchanged. Folders without `run.json` (incomplete runs) are ignored by `listRuns`, `report` and `compare`. `checkpoint.json` is only created by the CLI (or when the programmatic API passes `checkpoint: true`); direct `runSuite` callers that do not opt in keep the in-memory behaviour.
 
 ---
 
@@ -665,7 +770,11 @@ const run = await runSuite({
     tags: ["bugfix"],
     trials: 3,
     concurrency: 4,
-    version: "0.3.0",
+    version: "0.4.0",
+    // Opt in to resumable runs: checkpoint after every trial, and pause after at most 5 tasks.
+    // Continue later with `resumeRunId: run.id` (or any run id reported by listResumableRuns).
+    checkpoint: true,
+    limitTasks: 5,
     onProgress(event) {
         if (event.type === "trial:done") {
             const { agent, taskId, trial, passed, durationMs } = event.trial;
@@ -674,9 +783,13 @@ const run = await runSuite({
     },
 });
 
-const dir = await saveRun(project.runsDir, run);
-await writeFileAtomic(path.join(dir, "report.html"), renderReport(run));
-console.log(run.summary.agents.map((a) => `${a.agent}: ${a.passRate} (${a.passAtK})`));
+if (run.pause) {
+    console.log(`Paused (${run.pause.reason}): ${run.pause.remainingTrials} trials left in ${run.id}`);
+} else {
+    const dir = await saveRun(project.runsDir, run);
+    await writeFileAtomic(path.join(dir, "report.html"), renderReport(run));
+    console.log(run.summary.agents.map((a) => `${a.agent}: ${a.passRate} (${a.passAtK})`));
+}
 
 // Pure helpers
 const summary = summarizeResults(run.results, run.durationMs);
@@ -688,7 +801,9 @@ Main exports:
 | Export | Purpose |
 | --- | --- |
 | `loadProject`, `findConfigFile`, `CONFIG_FILE_NAMES` | Load and validate a project. |
-| `runSuite` | Execute a benchmark run and return a `RunResult`; supports filtering, progress callbacks and per-trial hooks. |
+| `runSuite` | Execute a benchmark run and return a `RunResult`; supports filtering, progress callbacks and per-trial hooks. Options `checkpoint`, `resumeRunId` and `limitTasks` enable resumable batches and quota pauses; `onProgress` emits `trial:deferred`, `quota:wait`, `quota:retry` and `run:paused`. |
+| `isDeferredTrial` | True when a trial outcome was deferred by a quota policy and must not be scored. |
+| `findQuotaMatch`, `compileQuotaPattern`, `quotaOutputText`, `runQuotaProbe` | Quota/rate-limit detection helpers (match against an `AgentOutcome`, compile a policy regex, run a probe command). |
 | `summarizeResults`, `passAtK`, `computePassAtK` | Metrics and the unbiased pass@k estimator. |
 | `summarizeCost`, `trialCost` | Explicit cost model: reported vs estimated cost, availability and coverage, without treating unknown as zero. |
 | `createSandbox`, `restoreBaselinePaths`, `getDiffStats`, `commitBaseline` | Sandbox lifecycle primitives. |
@@ -696,13 +811,14 @@ Main exports:
 | `compareRuns`, `formatComparison` | Compare two `RunResult`s and render the comparison. |
 | `buildRunManifest`, `applyReportedAgentMetadata` | Build the redacted, fingerprintable run manifest and merge provider-reported model metadata. |
 | `saveRun`, `loadRun`, `listRuns`, `getLatestRun`, `runDir`, `writeFileAtomic`, `isSafeRunId` | Run storage. |
+| `checkpointPath`, `writeCheckpoint`, `loadCheckpoint`, `deleteCheckpoint`, `listResumableRuns`, `getLatestResumableRun` | Incremental checkpoints for resumable runs. |
 | `renderReport` | Build the self-contained HTML report. |
 | `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable`, `formatCostValue`, `formatCostCoverage` | Console rendering. |
 | `createAdapter`, `executeTool`, `resolveInside`, `FILE_TOOL_DEFINITIONS`, `TOOL_NAMES` | Adapter factory and built-in file tools. |
-| `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, … | Zod schemas for config and tasks. |
+| `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, `quotaPolicySchema`, `quotaProbeSchema`, `DEFAULT_QUOTA_PATTERN`, … | Zod schemas for config and tasks. |
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI and scaffolding. |
 
-Types: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `CostSummary`, `CostCoverage`, `CostSource`, `RunComparison`, `CompareMetrics`, `AgentSideMetrics`, `SuiteCompatibility`, `TaskDefinitionChange`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … See `dist/index.d.ts` for the complete surface.
+Types: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `CostSummary`, `CostCoverage`, `CostSource`, `RunComparison`, `CompareMetrics`, `AgentSideMetrics`, `SuiteCompatibility`, `TaskDefinitionChange`, `RunCheckpoint`, `RunPlan`, `RunPauseInfo`, `RunPauseReason`, `ResumableRunInfo`, `QuotaPolicyConfig`, `QuotaProbeConfig`, `QuotaMatch`, `QuotaProbeResult`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … See `dist/index.d.ts` for the complete surface.
 
 ---
 
@@ -757,7 +873,7 @@ See [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) for
 
 ## Limitations and roadmap
 
-Current scope (v0.3):
+Current scope (v0.4):
 
 - Adapters: `oracle`, `noop`, `command`, `openai`. Custom adapters are possible through the programmatic API (`AgentAdapter`) but not yet auto-loaded from config.
 - The `openai` adapter is a minimal file-tool agent loop (four tools, no shell), not a full coding agent with a terminal; for terminal-capable agents use `command`.
@@ -765,6 +881,7 @@ Current scope (v0.3):
 - Sandbox creation copies the repository tree; very large repositories pay that cost on every trial. `sandbox.exclude` and `linkNodeModules` keep it manageable.
 - Diff patches are truncated to 24 KiB / 400 lines per file so reports stay shareable; binary files keep stats only.
 - `compare` works on saved runs in `runsDir`; it does not fetch remote baselines.
+- Resumable runs have no cross-process lock: resuming the same run id from two processes at once is not supported. A paused run is not a saved run until it completes (`runs --json`, `report` and `compare` only see completed runs); `--json` and the programmatic API expose the partial state.
 - No web dashboard, no database, no remote execution: runs are JSON files and HTML documents on disk.
 
 Natural next steps: more first-class adapters (Anthropic Messages, OpenAI Responses, MCP tool servers), containerized sandboxing, and baseline snapshots for CI.

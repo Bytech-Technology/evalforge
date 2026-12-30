@@ -1,5 +1,5 @@
 import { summarizeCost } from "./cost.js";
-import type { AgentSummary, RunSummary, TrialResult } from "./types.js";
+import { isDeferredTrial, type AgentSummary, type RunSummary, type TrialResult } from "./types.js";
 
 function round4(value: number): number {
     return Math.round(value * 10_000) / 10_000;
@@ -27,6 +27,9 @@ export function passAtK(n: number, c: number, k: number): number {
 export function computePassAtK(trials: TrialResult[]): number[] {
     const byTask = new Map<string, { total: number; passed: number }>();
     for (const trial of trials) {
+        if (isDeferredTrial(trial)) {
+            continue;
+        }
         const bucket = byTask.get(trial.taskId) ?? { total: 0, passed: 0 };
         bucket.total += 1;
         if (trial.passed) {
@@ -49,10 +52,12 @@ export function computePassAtK(trials: TrialResult[]): number[] {
 }
 
 export function summarizeResults(results: TrialResult[], durationMs: number): RunSummary {
+    // Deferred attempts (quota/rate limit) are not scored: never FAIL, never in the denominator.
+    const scored = results.filter((trial) => !isDeferredTrial(trial));
     const agents = new Map<string, AgentSummary>();
     const trialsByAgent = new Map<string, TrialResult[]>();
 
-    for (const trial of results) {
+    for (const trial of scored) {
         let entry = agents.get(trial.agent);
         if (!entry) {
             entry = {
@@ -109,11 +114,11 @@ export function summarizeResults(results: TrialResult[], durationMs: number): Ru
         };
     });
 
-    const totalTrials = results.length;
-    const passedTrials = results.filter((trial) => trial.passed).length;
+    const totalTrials = scored.length;
+    const passedTrials = scored.filter((trial) => trial.passed).length;
 
     return {
-        ...summarizeCost(results),
+        ...summarizeCost(scored),
         totalTrials,
         passedTrials,
         passRate: totalTrials > 0 ? round4(passedTrials / totalTrials) : 0,

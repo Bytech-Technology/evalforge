@@ -187,6 +187,36 @@ describe("schema helpers", () => {
         expect(taskSchema.safeParse({ ...base, checks: [] }).success).toBe(false);
     });
 
+    it("parses quota policies on any agent and rejects invalid ones", () => {
+        const parsed = commandAgentSchema.parse({
+            adapter: "command",
+            command: "x",
+            quota: { mode: "wait", cooldownSec: 5, probe: { command: "node" } },
+        });
+        expect(parsed.quota).toEqual({
+            pattern: expect.any(String),
+            flags: "i",
+            mode: "wait",
+            cooldownSec: 5,
+            probe: { command: "node", args: [], timeoutSec: 60 },
+        });
+        expect(
+            commandAgentSchema.safeParse({
+                adapter: "command",
+                command: "x",
+                quota: { pattern: "[" },
+            }).success,
+        ).toBe(false);
+        // Builtin and OpenAI agents accept the shared quota field too.
+        expect(
+            openaiAgentSchema.safeParse({
+                adapter: "openai",
+                model: "m",
+                quota: { pattern: "429", mode: "stop" },
+            }).success,
+        ).toBe(true);
+    });
+
     it("applies defaults and bounds on agent schemas", () => {
         expect(commandAgentSchema.parse({ adapter: "command", command: "x" }).args).toEqual([]);
         expect(openaiAgentSchema.safeParse({ adapter: "openai" }).success).toBe(false);

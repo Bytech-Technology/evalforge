@@ -2,6 +2,39 @@
 
 All notable changes to EvalForge are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 - 2026-12-30
+
+Resumable batch runs and a quota/rate-limit policy (P2-E), born from running a 300-trial benchmark against free-tier agents: a monolithic run did not survive rate limits and lost every completed trial when the quota ran out.
+
+### Added
+
+- **Incremental checkpoints and `--resume [runId]`**: with saving enabled (the default), `evalforge run` persists `<runsDir>/<runId>/checkpoint.json` atomically and serially after every scored trial (plan, manifest, completed results, deferred attempts, active time, pause info). `run.json` and `report.html` are only written once every planned trial has a scored result; then the checkpoint is removed. `evalforge run --resume [runId]` continues the same run (same id, plan, `startedAt` and manifest), skips completed trials, merges results in the original task → agent → trial order and keeps a single `run.json` + `report.html`. Without an id it picks the most recent run with a valid checkpoint. `resumedTimes` counts resumes and `durationMs` is the active running time across invocations (pauses between them are excluded).
+- **`--limit <count>` batches**: processes only the next N tasks of the plan that still have pending trials and pauses with a resumable checkpoint (works together with `--resume`). Incomplete runs are listed under the `runs` table (completed trials, agents, pause reason); `runs --json`, `report`, `compare` and `listRuns` keep ignoring folders without `run.json`.
+- **Integrity checks on resume**: the suite manifest is rebuilt and resuming is refused with a clear error when `suiteFingerprint` changed (task definitions, prompts, checks, patches or repository content), when a planned task or agent no longer exists, when the checkpoint is corrupt, or when the run already has a `run.json`. `--resume` cannot be combined with `-a`, `-t`, `--tag`, `-n` or `--no-save` (the saved plan decides what runs); changing agent settings such as `quota` does not block it.
+- **Exit code `3` for incomplete runs**: the CLI exits `3` when a run pauses because of `--limit` or a quota policy, prints how to resume (`evalforge run --resume <runId>`) and does not write `run.json`/`report.html` while paused (`--report` is ignored until completion). With `--json` it prints the partial `RunResult`, which now carries an optional `pause` object (`reason: "quota" | "limit"`, `agent`, `mode`, `waitBudgetExhausted`, `message`, `completedTrials`, `totalTrials`, `remainingTrials`, `deferredTrials`).
+- **Quota/rate-limit policy per agent (all adapters)**: optional `quota` block with `pattern` (regex; default `DEFAULT_QUOTA_PATTERN` recognizes free usage limits, quota, rate limits, `429` and too-many-requests), `flags` (default `"i"`), `mode: "stop" | "wait"` (default `stop`), `cooldownSec` (default `60`), optional `maxWaitSec` and optional `probe` (`command`, `args`, `timeoutSec`, exit `0` = recovered). Invalid regexes/flags and a zero-cooldown `wait` policy without `probe` or `maxWaitSec` are rejected by validation.
+- **Deferred attempts instead of FALSE failures**: when a failed (`error`) agent outcome matches the policy, the trial is not graded (no protect/diff/checks) and gets `status: "deferred"`. Deferred attempts are never counted as failures and are excluded from pass rate, pass@k, cost, coverage, tokens and error counts; they are kept as history in the optional `deferredAttempts` field and retried on resume (or automatically in `wait` mode). `stop` mode pauses the run (exit `3`); `wait` mode takes a per-agent FIFO lock, sleeps `cooldownSec`, runs the probe and retries the same trial, pausing when `maxWaitSec` is exhausted.
+- **Command adapter output tail and head+tail truncation**: failed and timed-out outcomes keep the last 500 characters of stderr/stdout in `agentOutcome.outputTail` and append them to `error` as `Output tail:`; long transcripts are truncated keeping the head (25%) and the tail (75%), so a quota message at the end of a large log is still detected.
+- **Console, report and API**: `DEFERRED` badge in trial lines; deferred attempts excluded from the console leaderboard and summary (which now notes `N deferred attempt(s) (not scored)`); the HTML report shows a **Deferred attempts** panel, a `DEFERRED` pill, a `Deferred` status filter and the resume count, and excludes deferred attempts from every metric; new runner events `trial:deferred`, `quota:wait`, `quota:retry`, `run:paused` and `run:start` fields `resumed`/`completedTrials`.
+- **Programmatic API**: `RunSuiteOptions` adds `checkpoint`, `resumeRunId` and `limitTasks` (opt-in; direct callers keep the in-memory behaviour). New exports: `checkpointPath`, `writeCheckpoint`, `loadCheckpoint`, `deleteCheckpoint`, `listResumableRuns`, `getLatestResumableRun`, `isDeferredTrial`, `compileQuotaPattern`, `findQuotaMatch`, `quotaOutputText`, `runQuotaProbe`, `quotaPolicySchema`, `quotaProbeSchema`, `DEFAULT_QUOTA_PATTERN`, and the types `RunCheckpoint`, `RunPlan`, `RunPauseInfo`, `RunPauseReason`, `ResumableRunInfo`, `QuotaPolicyConfig`, `QuotaProbeConfig`, `QuotaMatch`, `QuotaProbeResult`.
+
+### Changed
+
+- `TrialResult.status` is now `"passed" | "failed" | "deferred"`; v1/v2/v3 runs without the field keep loading (their `status` is inferred from `passed` when needed, and `isDeferredTrial` only checks for `"deferred"`).
+- Completed runs keep `schemaVersion: 3`; `deferredAttempts`, `resumedTimes` and `pause` are optional, so existing runs, reports and comparisons are unaffected. Deferred attempts are excluded from `compare` metrics, agent rows and task rollups.
+- `runSuite` only invokes `onTrialDone` for scored trials (never for deferred attempts).
+- Version 0.4.0 in `package.json` and CLI `--version`.
+
+### Tests
+
+- New `tests/quota.test.ts` (policy schema defaults, invalid regex/flags/modes, zero-cooldown wait guard, quota matching on error/tail/transcript, probe exit codes and timeouts) and `tests/resume.test.ts` (checkpoint round-trip and listing, `--limit` batches, resume integrity, quota `stop` and `wait` with probe, `maxWaitSec` exhaustion, deferred attempts excluded from metrics, retries and history).
+- Extended `tests/config.test.ts`, `tests/storage.test.ts`, `tests/adapters.test.ts` (output tail, head+tail transcript), `tests/stats.test.ts`, `tests/compare.test.ts`, `tests/report.test.ts` and `tests/cli.test.ts` (exit code `3`, `--limit`, `--resume`, paused JSON, quota pause and resume, single `run.json`/`report.html`).
+
+### Documentation
+
+- README (English and Spanish): new **Long runs: batches, resume and quota** section, **Quota and rate-limit policy** agent reference, CLI options and exit codes, checkpoint folder layout, deferred attempts in reports, programmatic API options and exports, limitations.
+- `docs/adapters.md`: `outputTail` and head+tail truncation in the `command` adapter, plus a **Rate limits and quota pauses** section with an OpenCode free-tier example. `docs/comparing-runs.md`: deferred attempts are never compared, resumable runs and checkpoints.
+
 ## 0.3.0 - 2026-12-21
 
 Reproducibility, suite-aware comparison and a gated publish pipeline.

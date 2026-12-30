@@ -1,5 +1,12 @@
 import { summarizeCost, trialCost } from "../core/cost.js";
-import type { AgentSummary, CostSummary, RunResult, TrialResult } from "../core/types.js";
+import { summarizeResults } from "../core/stats.js";
+import {
+    isDeferredTrial,
+    type AgentSummary,
+    type CostSummary,
+    type RunResult,
+    type TrialResult,
+} from "../core/types.js";
 import {
     formatCostCoverage,
     formatDuration,
@@ -60,7 +67,10 @@ function buildRollups(run: RunResult): AgentRollup[] {
     const summaries = new Map((run.summary?.agents ?? []).map((item) => [item.agent, item]));
 
     return order.map((agent) => {
-        const results = run.results.filter((trial) => trial.agent === agent);
+        // Deferred attempts (quota/rate limit) are history only and never scored.
+        const results = run.results.filter(
+            (trial) => trial.agent === agent && !isDeferredTrial(trial),
+        );
         const summary = summaries.get(agent) ?? emptySummary(agent);
         const perTask = new Map<string, { passed: number; total: number }>();
         let passed = 0;
@@ -570,12 +580,20 @@ function timingOverview(run: RunResult): string {
   </section>`;
 }
 
+/** Status for rendering/filtering; legacy runs saved before `status` existed fall back to `passed`. */
+function effectiveStatus(trial: TrialResult): "passed" | "failed" | "deferred" {
+    if (isDeferredTrial(trial)) {
+        return "deferred";
+    }
+    return trial.passed ? "passed" : "failed";
+}
+
 function trialSearchText(trial: TrialResult): string {
     const bits: string[] = [
         trial.agent,
         trial.taskId,
         trial.taskName,
-        trial.passed ? "passed" : "failed",
+        effectiveStatus(trial),
         trial.error ?? "",
     ];
     for (const check of trial.checks) {
@@ -591,8 +609,9 @@ function trialSearchText(trial: TrialResult): string {
 }
 
 function trialBlock(trial: TrialResult): string {
-    const status = trial.passed ? "ok" : "bad";
-    const label = trial.passed ? "PASS" : "FAIL";
+    const deferred = isDeferredTrial(trial);
+    const status = deferred ? "mid" : trial.passed ? "ok" : "bad";
+    const label = deferred ? "DEFERRED" : trial.passed ? "PASS" : "FAIL";
     const meta: string[] = [
         trial.timings
             ? `${formatDuration(trial.durationMs)} (agent ${formatDuration(trial.timings.agentMs)})`
@@ -640,7 +659,7 @@ function trialBlock(trial: TrialResult): string {
         : `<p class="muted small">No transcript captured.</p>`;
 
     return `
-        <details class="trial ${status}" data-trial data-agent="${escapeHtml(trial.agent)}" data-task="${escapeHtml(trial.taskId)}" data-status="${trial.passed ? "passed" : "failed"}" data-text="${escapeHtml(trialSearchText(trial))}">
+        <details class="trial ${status}" data-trial data-agent="${escapeHtml(trial.agent)}" data-task="${escapeHtml(trial.taskId)}" data-status="${effectiveStatus(trial)}" data-text="${escapeHtml(trialSearchText(trial))}">
           <summary>
             <span class="trial-main">${summaryBits.join("")}</span>
             <span class="trial-meta">${escapeHtml(meta.join(" · "))}</span>
@@ -681,6 +700,7 @@ function filterToolbar(run: RunResult, rollups: AgentRollup[]): string {
         <option value="all">All statuses</option>
         <option value="passed">Passed</option>
         <option value="failed">Failed</option>
+        <option value="deferred">Deferred</option>
       </select>
       <label class="sr-only" for="agent-filter">Agent</label>
       <select id="agent-filter" aria-label="Filter by agent">${agentOptions}</select>
@@ -1019,6 +1039,8 @@ td.rate-cell { min-width: 190px; }
 .agent-block-body { padding: 4px 14px 14px; border-top: 1px solid var(--border); }
 
 .trial { border: 1px solid var(--border); border-radius: 10px; margin-top: 10px; background: var(--panel); overflow: hidden; }
+.deferred-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.deferred-item { border: 1px solid var(--border); border-left: 3px solid var(--mid); border-radius: 10px; padding: 10px 14px; background: var(--panel); }
 .trial > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 10px 14px; cursor: pointer; list-style: none; user-select: none; }
 .trial > summary::-webkit-details-marker { display: none; }
 .trial > summary:hover { background: var(--hover); }
@@ -1134,22 +1156,62 @@ function statCard(label: string, value: string, sub: string, tone = ""): string 
  * Genera un reporte HTML autocontenido (sin CDN, sin JS externo, sin fuentes remotas)
  * a partir del resultado de una corrida. Todo texto dinámico se escapa.
  */
+function deferredSection(run: RunResult): string {
+    const attempts = run.deferredAttempts ?? [];
+    const listed = attempts.filter(isDeferredTrial);
+    if (listed.length === 0) {
+        return "";
+    }
+    const rows = listed
+        .map(
+            (attempt) => `
+        <li class="deferred-item">
+          <div><span class="pill mid">DEFERRED</span> <strong>${escapeHtml(attempt.agent)}</strong> · ${escapeHtml(attempt.taskId)} · t${escapeHtml(attempt.trial)} <span class="trial-meta">${escapeHtml(formatUtc(attempt.finishedAt))}</span></div>
+          <div class="muted small">${escapeHtml(attempt.error ?? "Quota/rate limit")}</div>
+        </li>`,
+        )
+        .join("");
+    return `
+  <section class="panel" aria-labelledby="deferred-title">
+    <p class="panel-eyebrow">History</p>
+    <div class="panel-head">
+      <h2 class="panel-title" id="deferred-title">Deferred attempts</h2>
+      <span class="panel-hint">${listed.length} quota/rate-limit ${listed.length === 1 ? "attempt was" : "attempts were"} deferred and retried; excluded from every metric.</span>
+    </div>
+    <ul class="deferred-list">${rows}
+    </ul>
+  </section>`;
+}
+
 export function renderReport(run: RunResult): string {
+    // Defensive: legacy or hand-built runs may carry deferred attempts inside `results`.
+    // Normalize them out before computing any metric or rendering the trial list.
+    if (run.results.some((trial) => isDeferredTrial(trial))) {
+        const scored = run.results.filter((trial) => !isDeferredTrial(trial));
+        const history = run.results.filter((trial) => isDeferredTrial(trial));
+        return renderReport({
+            ...run,
+            results: scored,
+            deferredAttempts: [...history, ...(run.deferredAttempts ?? [])],
+            summary: summarizeResults(scored, run.durationMs),
+        });
+    }
     const rollups = buildRollups(run);
-    const totalTrials = run.summary?.totalTrials ?? run.results.length;
-    const passedTrials = run.summary?.passedTrials ?? run.results.filter((trial) => trial.passed).length;
+    const scoredResults = run.results.filter((trial) => !isDeferredTrial(trial));
+    const totalTrials = run.summary?.totalTrials ?? scoredResults.length;
+    const passedTrials = run.summary?.passedTrials ?? scoredResults.filter((trial) => trial.passed).length;
     const passRate = run.summary?.passRate ?? (totalTrials > 0 ? passedTrials / totalTrials : 0);
-    const cost = summarizeCost(run.results);
+    const cost = summarizeCost(scoredResults);
     const costCoverage = formatCostCoverage(cost);
-    const inputTokens = run.results.reduce(
+    const inputTokens = scoredResults.reduce(
         (sum, trial) => sum + (trial.agentOutcome?.tokens?.inputTokens ?? 0),
         0,
     );
-    const outputTokens = run.results.reduce(
+    const outputTokens = scoredResults.reduce(
         (sum, trial) => sum + (trial.agentOutcome?.tokens?.outputTokens ?? 0),
         0,
     );
-    const hasAnyTokens = run.results.some((trial) => trial.agentOutcome?.tokens !== undefined);
+    const hasAnyTokens = scoredResults.some((trial) => trial.agentOutcome?.tokens !== undefined);
     const errors = rollups.reduce((sum, rollup) => sum + rollup.errors, 0);
     const tone = totalTrials > 0 && passRate >= 0.999 ? "ok" : totalTrials === 0 ? "" : "bad";
     const generatedAt = new Date().toISOString();
@@ -1218,6 +1280,7 @@ export function renderReport(run: RunResult): string {
       <div class="hero-meta">
         <div><span class="run-id">${escapeHtml(run.id)}</span></div>
         <div>Finished ${escapeHtml(formatUtc(run.finishedAt))} · ${escapeHtml(formatDuration(run.durationMs))}</div>
+        ${run.resumedTimes ? `<div>Resumed ${run.resumedTimes} ${run.resumedTimes === 1 ? "time" : "times"} from a checkpoint</div>` : ""}
         <div class="hash">EvalForge v${escapeHtml(run.evalforgeVersion)} · schema v${escapeHtml(run.schemaVersion)}</div>
       </div>
     </div>
@@ -1246,6 +1309,7 @@ export function renderReport(run: RunResult): string {
     <div class="task-list">${tasksList || `<span class="muted">No tasks.</span>`}</div>
   </section>
   ${manifestSection(run)}
+  ${deferredSection(run)}
 
   <section class="panel" aria-labelledby="trials-title">
     <p class="panel-eyebrow">Evidence</p>

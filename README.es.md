@@ -55,6 +55,7 @@ npx evalforge-cli report --open
 - [Agentes](#agentes)
 - [Referencia de la CLI](#referencia-de-la-cli)
 - [Reportes y runs guardados](#reportes-y-runs-guardados)
+- [Runs largos: tandas, reanudación y cuota](#runs-largos-tandas-reanudación-y-cuota)
 - [Comparar runs y compuertas de CI](#comparar-runs-y-compuertas-de-ci)
 - [Modelo de seguridad y aislamiento](#modelo-de-seguridad-y-aislamiento)
 - [API programática](#api-programática)
@@ -241,6 +242,8 @@ agents:
   mi-agente:
     adapter: openai
     model: gpt-4.1-mini
+    quota:                       # opcional, todos los adaptadores lo soportan (ver Agentes)
+      mode: stop
 ```
 
 **Precedencia del timeout del agente:** `--timeout` (CLI) → `task.timeoutSec` → `timeoutSec` del agente → `defaults.timeoutSec` → 300 s.
@@ -379,7 +382,7 @@ Notas:
 - Los argumentos se pasan sin shell y se escapan correctamente, incluso en shims `.cmd` de Windows. Los prompts con `&`, `|`, `<`, `>` o comillas son seguros.
 - **Windows:** los CLIs instalados con npm corren a través de un shim `.cmd`, y `cmd.exe` no puede recibir argumentos con saltos de línea. Mantené los prompts de tarea en una sola línea (YAML `prompt: >-`) o envolvé el CLI en un script; ver [la guía de adaptadores](https://github.com/Bytech-Technology/evalforge/blob/main/docs/adapters.md#windows-cmd-shims-and-line-breaks).
 - El proceso corre con stdin cerrado, así que el agente debe ejecutarse de forma no interactiva (por ejemplo con flags de auto-aprobación). Usá el modo no interactivo del agente.
-- stdout y stderr se capturan (con tope de 512 KB cada uno) y se convierten en el transcript del trial; los procesos largos y sus hijos se matan al expirar el timeout.
+- stdout y stderr se capturan (con tope de 512 KB cada uno) y se convierten en el transcript del trial; los procesos largos y sus hijos se matan al expirar el timeout. La salida extensa se trunca conservando la cabeza y la cola, y los últimos 500 caracteres de stderr (o stdout) quedan como `agentOutcome.outputTail` y se agregan a `error` como `Output tail:` en fallas y timeouts, para que los mensajes de cuota/rate-limit al final de un log sigan visibles.
 - Los exit codes distintos de cero se reportan como `error` con el código y la señal; cero es `completed`.
 
 Abajo hay patrones comunes. Verificá los flags actuales de cada herramienta y recordá que el agente debe poder editar archivos dentro del sandbox sin pedir confirmación.
@@ -472,6 +475,49 @@ Cómo funciona el loop:
 
 El transcript lista cada paso de forma concisa (`[step 1] tool read_file src/text.js -> ok`, `[step 2] assistant: …`, `[final] …`), y el JSON completo del run es lo que alimenta el reporte HTML.
 
+### Política de cuota y rate-limit (todos los adaptadores)
+
+Los benchmarks largos contra tiers gratuitos o APIs con rate-limit se cortan a mitad de camino. Cualquier agente — `command`, `openai`, `oracle` o `noop` — acepta un bloque `quota` opcional que reconoce los resultados por rate-limit y decide qué hacer con ellos:
+
+```yaml
+agents:
+  opencode-free:
+    adapter: command
+    command: opencode
+    args: ["run", "--auto", "--model", "opencode/deepseek-v4.1-flash-free", "{prompt}"]
+    timeoutSec: 300
+    quota:
+      pattern: 'free[-_. ]?(?:usage[-_. ]?)?limit|quota|rate[ _-]?limit|too many requests|\b429\b'  # por defecto
+      flags: "i"                 # por defecto
+      mode: wait                 # stop (por defecto) | wait
+      cooldownSec: 60            # por defecto 60: espera entre probes/reintentos en modo wait
+      maxWaitSec: 1800           # opcional: deja de esperar y pausa el run al agotar este presupuesto
+      probe:                     # opcional: sale con 0 cuando la cuota se recuperó (corre en la raíz del proyecto)
+        command: opencode
+        args: ["run", "--auto", "--model", "opencode/deepseek-v4.1-flash-free", "Reply with exactly: OK"]
+        timeoutSec: 150
+```
+
+| Campo | Por defecto | Significado |
+| --- | --- | --- |
+| `pattern` | `DEFAULT_QUOTA_PATTERN` (ver arriba) | Expresión regular que se compara contra el resultado fallido del agente. Debe compilar. |
+| `flags` | `"i"` | Flags de RegExp (por ejemplo `"i"`, `"im"`). `validate` rechaza flags inválidos. |
+| `mode` | `"stop"` | `stop` pausa el run apenas ve un resultado de cuota; `wait` duerme, sondea y reintenta el trial. |
+| `cooldownSec` | `60` | Segundos de espera antes de cada probe/reintento en modo `wait`. |
+| `maxWaitSec` | sin definir | Tope opcional de espera total por trial diferido en modo `wait`; al agotarse, el run se pausa en vez de reintentar para siempre. |
+| `probe` | sin definir | `{ command, args, timeoutSec }` opcional (por defecto `args: []`, `timeoutSec: 60`). Exit code `0` significa que la cuota se recuperó. |
+
+Cómo se comporta:
+
+- Solo se revisan resultados con estado `error` (exit distinto de cero o error del adaptador); los trials completados o con timeout nunca se convierten en eventos de cuota. El patrón se compara contra `outputTail`, después `error` y después el transcript. Los matches de longitud cero se ignoran, así que un patrón permisivo como `x*` no puede diferir todo.
+- Un intento que coincide queda **diferido** (`deferred`): el trial no se evalúa (no se restauran rutas protegidas ni se corren diff o checks), queda con `status: "deferred"` y nunca se cuenta como falla. Los intentos diferidos se excluyen de pass rate, pass@k, costo, tokens y conteo de errores, se conservan como historial en `deferredAttempts` y se listan aparte en los reportes. Al reanudar o reintentar, el mismo trial se vuelve a ejecutar; lo que cuenta es el pass posterior.
+- `mode: stop` guarda el checkpoint y pausa el run (exit code `3`). Los trials en vuelo terminan primero. El trial diferido queda pendiente y se reintenta con `evalforge run --resume`.
+- `mode: wait` toma un lock FIFO por agente (así los trials en paralelo del mismo agente no arrasan la cuota mientras corre un probe), duerme `cooldownSec`, ejecuta `probe` si está configurado (un probe fallido sigue esperando) y reintenta el mismo trial. Cuando se agota `maxWaitSec` el run se pausa con `waitBudgetExhausted: true`, dejando otra vez el trial pendiente para `--resume`.
+- En modo `wait`, un `cooldownSec` en cero exige `probe` o `maxWaitSec`; el esquema de configuración lo rechaza para que un probe faltante no genere un loop caliente.
+- Sin bloque `quota` nada cambia: un exit distinto de cero es un trial fallido normal.
+
+La receta completa para el tier gratuito de OpenCode —incluido el wrapper usado para aislar estado y el comando de probe— vive en el [repositorio evalforge-benchmarks](https://github.com/Bytech-Technology/evalforge-benchmarks). Ver [Runs largos: tandas, reanudación y cuota](#runs-largos-tandas-reanudación-y-cuota) para cómo interactúan los checkpoints y `--resume` con las pausas por cuota.
+
 ---
 
 ## Referencia de la CLI
@@ -503,15 +549,21 @@ Todos los comandos aceptan `-c, --config <ruta>` para apuntar a un archivo de co
 | `--keep-sandboxes` | Conserva los directorios de sandbox para depurar; las rutas se registran en cada trial y se imprimen debajo de su línea de resultado. |
 | `--quiet` | Oculta el progreso en vivo (líneas `START` o línea TTY). Los resultados de cada trial, el resumen y las rutas de guardado se siguen imprimiendo. |
 | `--json` | Imprime solo el JSON completo del run en stdout (se suprime la salida de progreso). |
-| `--report <ruta>` | Escribe el reporte HTML en una ruta personalizada (además de la copia por defecto en la carpeta del run). |
-| `--no-save` | No guarda el run en `runsDir` (no se crea carpeta; `--report` sigue funcionando). |
+| `--report <ruta>` | Escribe el reporte HTML en una ruta personalizada (además de la copia por defecto en la carpeta del run). Se ignora mientras el run está pausado. |
+| `--resume [runId]` | Retoma un run incompleto desde su checkpoint (por defecto: el run resumible más reciente). Usa el plan guardado; no se puede combinar con `-a`, `-t`, `--tag`, `-n` ni `--no-save`. |
+| `--limit <cantidad>` | Procesa solo las próximas N tareas que todavía tienen trials pendientes y después pausa con un checkpoint resumible (también funciona con `--resume`). |
+| `--no-save` | No guarda el run en `runsDir` (no se crea carpeta ni checkpoint; `--report` sigue funcionando cuando el run se completa). |
 | `--open` | Abre el reporte HTML en el navegador por defecto al terminar el run. |
 
-El exit code es `0` cuando el run se completa, aunque fallen trials — EvalForge es un benchmark, no una compuerta de aprobado/reprobado. Sale con `1` cuando el run no se puede realizar: configuración faltante o inválida, agente/tarea desconocidos, ninguna tarea coincide con los filtros, opciones inválidas o fallas de I/O.
+Exit codes:
+
+- `0` — el run se completó, aunque hayan fallado trials; EvalForge es un benchmark, no una compuerta de aprobado/reprobado.
+- `3` — el run está incompleto pero le queda trabajo pendiente: `--limit` llegó a su tanda o una política `quota` lo pausó. Con el guardado activo el checkpoint queda almacenado y la salida indica cómo retomar (`evalforge run --resume <runId>`); `--json` imprime el resultado parcial incluyendo `pause`.
+- `1` — el run no se puede realizar: configuración faltante o inválida, agente/tarea desconocidos, ninguna tarea coincide con los filtros, opciones inválidas o en conflicto, un problema de integridad al retomar, o fallas de I/O.
 
 ### `evalforge runs`
 
-Lista los runs guardados con hora de inicio (UTC), agentes, cantidad de trials, trials aprobados, duración y costo total con cobertura (`N/M` trials con costo; `—` si es desconocido). `--json` imprime los metadatos de cada run, del más nuevo al más viejo.
+Lista los runs guardados con hora de inicio (UTC), agentes, cantidad de trials, trials aprobados, duración y costo total con cobertura (`N/M` trials con costo; `—` si es desconocido). Los runs incompletos con checkpoint se listan debajo de la tabla (trials completados, agentes y por qué se pausaron); `--json` sigue imprimiendo solo los runs completados, del más nuevo al más viejo.
 
 ### `evalforge compare <base> [candidate]`
 
@@ -536,11 +588,12 @@ Por defecto cada run se guarda en `<runsDir>/<runId>/`:
 ```text
 .evalforge/runs/
 └── 20261218-012355-c25f/
-    ├── run.json      # run completo: manifiesto, cada trial, checks, parches del diff, transcript, tokens, costo
-    └── report.html   # reporte HTML autocontenido (regenerable con `evalforge report`)
+    ├── run.json        # run completo: manifiesto, cada trial, checks, parches del diff, transcript, tokens, costo
+    ├── report.html     # reporte HTML autocontenido (regenerable con `evalforge report`)
+    └── checkpoint.json # solo mientras está incompleto: plan, trials completados + diferidos, info de pausa (v0.4+)
 ```
 
-Los ids de run llevan timestamp UTC y un sufijo aleatorio. Las escrituras son atómicas (archivo temporal + rename). `run.json` no contiene API keys, pero sí incluye transcripts, diffs y salida de checks tal como la reportaron los agentes y comandos, así que tratá los runs guardados como datos potencialmente sensibles.
+Los ids de run llevan timestamp UTC y un sufijo aleatorio. Las escrituras son atómicas (archivo temporal + rename). `run.json` no contiene API keys, pero sí incluye transcripts, diffs y salida de checks tal como la reportaron los agentes y comandos, así que tratá los runs guardados como datos potencialmente sensibles. Mientras el run está incompleto solo existe `checkpoint.json`; cuando todos los trials planificados tienen resultado puntuado, el checkpoint se borra y se escriben `run.json` y `report.html`. Ver [Runs largos: tandas, reanudación y cuota](#runs-largos-tandas-reanudación-y-cuota).
 
 Los runs guardados por la v0.3 tienen `schemaVersion: 3` y un `manifest` con tres huellas de reproducibilidad: `suiteFingerprint` (contenido efectivo del repo —cambios trackeados, archivos untracked y fixtures— más revisión base, indicador dirty, tareas resueltas, hash del parche dorado y configuración de la suite), `environmentFingerprint` (SO, arquitectura, release, Node.js, Git, versión de EvalForge y hashes de los lockfiles detectados) y `agentFingerprints` (por agente seleccionado: proveedor, modelo solicitado, parámetros de generación, configuración redactada del adaptador, versión del adaptador, `cliVersion` y metadata del modelo informada por el proveedor). El manifiesto conserva además la configuración efectiva redactada, `configHash`, cada definición de tarea y los detalles saneados de repositorios, entorno y agentes. Los secretos se redactan antes de hashear y guardar. Cambiar sólo el modelo o la configuración del agente cambia la huella del agente pero no la de la suite. Los runs guardados por la v0.2 (`schemaVersion: 2`) conservan sólo `configHash`, configuración y tareas, y los runs v0.1 no tienen manifiesto; ambos se siguen cargando y renderizando sin los campos nuevos.
 
@@ -553,6 +606,7 @@ El reporte HTML es un único archivo estático con CSS inline, un script inline 
 - **Cobertura de tareas:** cada tarea con sus tags y qué agentes la resolvieron.
 - **Manifiesto del run:** los hashes de configuración, suite y entorno, la revisión/estado dirty/hash de contenido por repositorio, los hashes de lockfiles, las huellas de agentes con la metadata del modelo informada por el proveedor y, por tarea, su prompt, comandos de setup, checks, rutas protegidas y hash del parche dorado (los runs v0.2 muestran sólo el hash de configuración y las definiciones de tarea heredadas).
 - **Detalle de trials:** una barra de herramientas fija (búsqueda en tareas, rutas, checks y transcripts; filtros por estado, agente o tarea; expandir/colapsar todo; `/` enfoca la búsqueda) sobre secciones colapsables por agente con cada trial: estado, motivo de falla, chips de tiempos por fase y barra apilada, checks (comando, exit code, duración, salida capturada), estadísticas del diff con parches unificados colapsables por archivo y transcript.
+- **Intentos diferidos (v0.4+):** cuando una política de cuota difirió un intento, el reporte muestra un panel separado **Deferred attempts** (con pill `DEFERRED` y el mensaje de cuota que coincidió) y el encabezado indica cuántas veces se reanudó el run. Los intentos diferidos nunca aparecen como `FAIL` ni afectan ninguna métrica.
 
 Los runs guardados antes de la v0.2 no tienen tiempos por fase, manifiesto ni parches del diff; sus reportes se siguen renderizando, con `—` en la columna Agent time, sin barra de tiempos, sin resumen de fases y sin panel de manifiesto. En los runs v0.2 el panel de manifiesto omite las huellas que todavía no existían; `runs --json` devuelve `null` para las huellas faltantes y la tabla de `runs` imprime `-`.
 
@@ -575,6 +629,57 @@ pass@k
   oracle                 pass@1 100.0% · pass@2 100.0% · pass@3 100.0%
   noop                   pass@1 0.0% · pass@2 0.0% · pass@3 0.0%
 ```
+
+---
+
+## Runs largos: tandas, reanudación y cuota
+
+Una suite larga (muchas tareas × agentes × trials) no tiene que terminar de una sentada, y un rate-limit del tier gratuito no tiene que contaminar los resultados. Con el `--save` por defecto, cada trial puntuado se persiste en `<runsDir>/<runId>/checkpoint.json`; `run.json` y `report.html` se escriben solo cuando el plan completo está terminado.
+
+```bash
+# Correr las primeras 5 tareas con trials pendientes y pausar con exit code 3
+evalforge run --limit 5
+
+# Continuar el run incompleto más reciente, de a 5 tareas por vez
+evalforge run --resume --limit 5
+evalforge run --resume --limit 5
+
+# Terminar lo que falta; esto escribe el único run.json + report.html de todo el run
+evalforge run --resume
+
+# Igual, con id explícito; listar runs completados y checkpoints incompletos
+evalforge run --resume 20261229-101500-ab12
+evalforge runs
+```
+
+**Tandas (`--limit N`).** El run conserva su plan original (agentes, tareas y trials por tarea). `--limit N` elige las próximas N tareas de ese plan que todavía tienen trials pendientes y procesa todos sus jobs pendientes. Las tareas ya completadas se saltean; una tarea que quedó a medias por una pausa de cuota cuenta como una de las N y solo corre sus trials pendientes. Si queda trabajo después de la tanda, el run pausa con motivo `limit`.
+
+**Reanudar (`--resume [runId]`).** El run retomado reutiliza el mismo id, `startedAt`, manifiesto y plan, saltea los trials que ya tienen un resultado puntuado y fusiona todo en un único resultado final en el orden original tarea → agente → trial. Sin id, elige el run más reciente que tenga un checkpoint válido. `startedAt` sigue siendo el original; `resumedTimes` cuenta cuántas veces se continuó el run; `durationMs` es el tiempo activo acumulado entre invocaciones (el tiempo en pausa entre invocaciones no se cuenta).
+
+**Chequeos de integridad.** Al retomar, EvalForge reconstruye el manifiesto de la suite y se niega a continuar cuando cambió `suiteFingerprint` (las definiciones de tareas, prompts, checks, parches dorados o el contenido del repositorio son distintos), cuando una tarea o un agente planificado ya no existe en el proyecto, o cuando el archivo de checkpoint está corrupto; un run con `run.json` ya está completo y no se puede retomar. Cambiar solo ajustes del agente como la política `quota` no bloquea el resume. `--resume` no se puede combinar con flags de selección (`-a`, `-t`, `--tag`, `-n`) ni con `--no-save`, porque el plan guardado decide qué se ejecuta; `-j`, `--timeout`, `--keep-sandboxes`, `--limit`, `--report` y `--open` sí están permitidos.
+
+**Pausas.** El run pausa cuando `--limit` deja trabajo pendiente o cuando se dispara una política `quota` (ver [Política de cuota y rate-limit](#política-de-cuota-y-rate-limit-todos-los-adaptadores)). Los trials en vuelo terminan y se guardan antes de la pausa. El `RunResult` devuelto (y la salida `--json`) es el resultado parcial con un objeto `pause`:
+
+```json
+{
+  "reason": "quota",
+  "mode": "stop",
+  "agent": "opencode-free",
+  "message": "Agent \"opencode-free\" hit a quota/rate limit (matched \"Free usage limit\"). Checkpoint saved; resume with: evalforge run --resume 20261229-101500-ab12",
+  "completedTrials": 42,
+  "totalTrials": 300,
+  "remainingTrials": 258,
+  "deferredTrials": 1
+}
+```
+
+`reason` es `"quota"` o `"limit"`; `waitBudgetExhausted: true` aparece cuando el modo `wait` se rindió tras `maxWaitSec`. Mientras está pausado no se escribe `run.json` ni `report.html` (`--report` se ignora hasta que el run se complete), y la CLI sale con exit code `3`.
+
+**Resistencia a cortes.** Si el proceso se mata o se corta la luz, el último checkpoint queda en disco (a lo sumo hay que repetir un trial si estaba en vuelo). `evalforge runs` lo lista como "in progress when interrupted" y `--resume` continúa desde ahí. El checkpoint se escribe de forma atómica y serializada después de cada trial puntuado; si no se puede escribir, el run falla con un error claro en vez de perder progreso en silencio. No hay lock entre procesos: no reanudes ni ejecutes el mismo run id desde dos procesos a la vez.
+
+**Intentos diferidos.** Los intentos abortados por cuota se guardan en `deferredAttempts` (historial, nunca puntuado) y se reintentan con `--resume` o automáticamente en modo `wait`. Conservan `status: "deferred"`, se imprimen como `DEFERRED` en consola y aparecen en su propio panel **Deferred attempts** del reporte HTML con una opción `Deferred` en el filtro de estado. `runs --json`, `compare`, pass rate, pass@k, costo, tokens y conteo de errores los ignoran.
+
+**Compatibilidad.** Los runs nuevos siguen siendo `schemaVersion: 3`; `deferredAttempts`, `resumedTimes` y `pause` son campos opcionales, así que los runs v1/v2/v3 existentes se siguen cargando, renderizando y comparando igual. Las carpetas sin `run.json` (runs incompletos) las ignoran `listRuns`, `report` y `compare`. `checkpoint.json` solo lo crea la CLI (o la API programática cuando pasa `checkpoint: true`); quienes llaman a `runSuite` directamente sin optar por checkpoints conservan el comportamiento en memoria.
 
 ---
 
@@ -665,7 +770,11 @@ const run = await runSuite({
     tags: ["bugfix"],
     trials: 3,
     concurrency: 4,
-    version: "0.3.0",
+    version: "0.4.0",
+    // Optar por runs reanudables: checkpoint después de cada trial y pausa tras 5 tareas como máximo.
+    // Después se continúa con `resumeRunId: run.id` (o cualquier id que devuelva listResumableRuns).
+    checkpoint: true,
+    limitTasks: 5,
     onProgress(event) {
         if (event.type === "trial:done") {
             const { agent, taskId, trial, passed, durationMs } = event.trial;
@@ -674,9 +783,13 @@ const run = await runSuite({
     },
 });
 
-const dir = await saveRun(project.runsDir, run);
-await writeFileAtomic(path.join(dir, "report.html"), renderReport(run));
-console.log(run.summary.agents.map((a) => `${a.agent}: ${a.passRate} (${a.passAtK})`));
+if (run.pause) {
+    console.log(`Pausado (${run.pause.reason}): quedan ${run.pause.remainingTrials} trials en ${run.id}`);
+} else {
+    const dir = await saveRun(project.runsDir, run);
+    await writeFileAtomic(path.join(dir, "report.html"), renderReport(run));
+    console.log(run.summary.agents.map((a) => `${a.agent}: ${a.passRate} (${a.passAtK})`));
+}
 
 // Helpers puros
 const summary = summarizeResults(run.results, run.durationMs);
@@ -688,7 +801,9 @@ Exportaciones principales:
 | Export | Propósito |
 | --- | --- |
 | `loadProject`, `findConfigFile`, `CONFIG_FILE_NAMES` | Cargar y validar un proyecto. |
-| `runSuite` | Ejecutar un run del benchmark y devolver un `RunResult`; soporta filtros, callbacks de progreso y hooks por trial. |
+| `runSuite` | Ejecutar un run del benchmark y devolver un `RunResult`; soporta filtros, callbacks de progreso y hooks por trial. Las opciones `checkpoint`, `resumeRunId` y `limitTasks` habilitan tandas reanudables y pausas por cuota; `onProgress` emite `trial:deferred`, `quota:wait`, `quota:retry` y `run:paused`. |
+| `isDeferredTrial` | Verdadero cuando una política de cuota difirió el resultado de un trial y no debe puntuarse. |
+| `findQuotaMatch`, `compileQuotaPattern`, `quotaOutputText`, `runQuotaProbe` | Helpers de detección de cuota/rate-limit (comparar contra un `AgentOutcome`, compilar la regex de una política, correr un comando probe). |
 | `summarizeResults`, `passAtK`, `computePassAtK` | Métricas y el estimador insesgado de pass@k. |
 | `summarizeCost`, `trialCost` | Modelo explícito de costos: costo informado vs estimado, disponibilidad y cobertura, sin tratar lo desconocido como cero. |
 | `createSandbox`, `restoreBaselinePaths`, `getDiffStats`, `commitBaseline` | Primitivas del ciclo de vida del sandbox. |
@@ -696,13 +811,14 @@ Exportaciones principales:
 | `compareRuns`, `formatComparison` | Comparar dos `RunResult` y renderizar la comparación. |
 | `buildRunManifest`, `applyReportedAgentMetadata` | Construir el manifiesto redactado y con huellas del run y fusionar la metadata del modelo informada por el proveedor. |
 | `saveRun`, `loadRun`, `listRuns`, `getLatestRun`, `runDir`, `writeFileAtomic`, `isSafeRunId` | Almacenamiento de runs. |
+| `checkpointPath`, `writeCheckpoint`, `loadCheckpoint`, `deleteCheckpoint`, `listResumableRuns`, `getLatestResumableRun` | Checkpoints incrementales para runs reanudables. |
 | `renderReport` | Construir el reporte HTML autocontenido. |
 | `formatTrialLines`, `buildConsoleLeaderboard`, `formatRunSummary`, `trialFailureReason`, `renderTable`, `formatCostValue`, `formatCostCoverage` | Renderizado de consola. |
 | `createAdapter`, `executeTool`, `resolveInside`, `FILE_TOOL_DEFINITIONS`, `TOOL_NAMES` | Fábrica de adaptadores y herramientas de archivos incorporadas. |
-| `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, … | Esquemas Zod para configuración y tareas. |
+| `configSchema`, `taskSchema`, `openaiAgentSchema`, `commandAgentSchema`, `quotaPolicySchema`, `quotaProbeSchema`, `DEFAULT_QUOTA_PATTERN`, … | Esquemas Zod para configuración y tareas. |
 | `buildProgram`, `main`, `getVersion`, `scaffoldProject`, `sampleProjectFiles` | CLI y scaffolding. |
 
-Tipos: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `CostSummary`, `CostCoverage`, `CostSource`, `RunComparison`, `CompareMetrics`, `AgentSideMetrics`, `SuiteCompatibility`, `TaskDefinitionChange`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
+Tipos: `RunResult`, `RunManifest`, `RunManifestTask`, `RunManifestRepo`, `RunManifestEnvironment`, `RunManifestLockfile`, `RunManifestAgentInfo`, `TrialResult`, `TrialTimings`, `TrialPhase`, `RunSummary`, `AgentSummary`, `CostSummary`, `CostCoverage`, `CostSource`, `RunComparison`, `CompareMetrics`, `AgentSideMetrics`, `SuiteCompatibility`, `TaskDefinitionChange`, `RunCheckpoint`, `RunPlan`, `RunPauseInfo`, `RunPauseReason`, `ResumableRunInfo`, `QuotaPolicyConfig`, `QuotaProbeConfig`, `QuotaMatch`, `QuotaProbeResult`, `AgentAdapter`, `AgentOutcome`, `AgentRunContext`, `LoadedProject`, `LoadedTask`, `DiffStats`, … Ver `dist/index.d.ts` para la superficie completa.
 
 ---
 
@@ -757,7 +873,7 @@ Ver [`docs/`](https://github.com/Bytech-Technology/evalforge/tree/main/docs) par
 
 ## Limitaciones y hoja de ruta
 
-Alcance actual (v0.3):
+Alcance actual (v0.4):
 
 - Adaptadores: `oracle`, `noop`, `command`, `openai`. Los adaptadores personalizados son posibles a través de la API programática (`AgentAdapter`), pero todavía no se cargan automáticamente desde la configuración.
 - El adaptador `openai` es un loop mínimo de agente con herramientas de archivos (cuatro herramientas, sin shell), no un agente de programación completo con terminal; para agentes con terminal usá `command`.
@@ -765,6 +881,7 @@ Alcance actual (v0.3):
 - La creación del sandbox copia el árbol del repositorio; los repositorios muy grandes pagan ese costo en cada trial. `sandbox.exclude` y `linkNodeModules` lo mantienen manejable.
 - Los parches del diff se truncan a 24 KiB / 400 líneas por archivo para que los reportes se puedan compartir; los archivos binarios conservan solo las estadísticas.
 - `compare` trabaja con runs guardados en `runsDir`; no descarga baselines remotos.
+- Los runs reanudables no tienen lock entre procesos: no se soporta reanudar el mismo run id desde dos procesos a la vez. Un run pausado no es un run guardado hasta que se completa (`runs --json`, `report` y `compare` solo ven runs completados); `--json` y la API programática exponen el estado parcial.
 - Sin dashboard web, sin base de datos, sin ejecución remota: los runs son archivos JSON y documentos HTML en disco.
 
 Próximos pasos naturales: más adaptadores de primera clase (Anthropic Messages, OpenAI Responses, servidores de herramientas MCP), sandboxing con contenedores y snapshots de baseline para CI.

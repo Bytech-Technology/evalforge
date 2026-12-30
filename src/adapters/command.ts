@@ -1,7 +1,28 @@
 import type { CommandAgentConfig } from "../config/schema.js";
 import { formatDuration } from "../utils/format.js";
-import { formatProcessOutput, runFile } from "../utils/process.js";
+import { formatProcessOutput, runFile, type ProcessResult } from "../utils/process.js";
 import type { AgentAdapter, AgentOutcome, AgentRunContext } from "./types.js";
+
+const OUTPUT_TAIL_CHARS = 500;
+
+/**
+ * Last chars of captured output (prefers stderr when present). Kept on failed outcomes so
+ * quota/rate-limit messages at the end of a long log are visible in `error` and `outputTail`.
+ */
+function extractOutputTail(result: ProcessResult): string {
+    const text = (result.stderr.trim() || result.stdout.trim()).trim();
+    if (text.length === 0) {
+        return "";
+    }
+    if (text.length <= OUTPUT_TAIL_CHARS) {
+        return text;
+    }
+    return `...${text.slice(-OUTPUT_TAIL_CHARS)}`;
+}
+
+function withOutputTail(message: string, tail: string): string {
+    return tail ? `${message}\nOutput tail:\n${tail}` : message;
+}
 
 export function renderCommandArgs(templateArgs: string[], ctx: AgentRunContext): string[] {
     return templateArgs.map((arg) =>
@@ -39,6 +60,7 @@ export function createCommandAdapter(name: string, config: CommandAgentConfig): 
             const output = formatProcessOutput(result);
             const commandLine = `$ ${config.command} ${args.map(previewArg).map((arg) => JSON.stringify(arg)).join(" ")}`.trim();
             const transcript = [commandLine, output].filter(Boolean).join("\n");
+            const outputTail = extractOutputTail(result);
 
             if (result.timedOut) {
                 return {
@@ -46,7 +68,11 @@ export function createCommandAdapter(name: string, config: CommandAgentConfig): 
                     durationMs: result.durationMs,
                     exitCode: result.exitCode,
                     transcript,
-                    error: `Command timed out after ${formatDuration(ctx.timeoutMs)}.`,
+                    ...(outputTail ? { outputTail } : {}),
+                    error: withOutputTail(
+                        `Command timed out after ${formatDuration(ctx.timeoutMs)}.`,
+                        outputTail,
+                    ),
                 };
             }
             if (result.exitCode !== 0) {
@@ -55,7 +81,11 @@ export function createCommandAdapter(name: string, config: CommandAgentConfig): 
                     durationMs: result.durationMs,
                     exitCode: result.exitCode,
                     transcript,
-                    error: `Command exited with code ${result.exitCode ?? "null"}${result.signal ? ` (signal ${result.signal})` : ""}.`,
+                    ...(outputTail ? { outputTail } : {}),
+                    error: withOutputTail(
+                        `Command exited with code ${result.exitCode ?? "null"}${result.signal ? ` (signal ${result.signal})` : ""}.`,
+                        outputTail,
+                    ),
                 };
             }
             return {

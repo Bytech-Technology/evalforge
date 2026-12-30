@@ -8,6 +8,7 @@ import {
     trialFailureReason,
 } from "../src/report/console.js";
 import { renderReport } from "../src/report/html.js";
+import type { TrialResult } from "../src/core/types.js";
 import { makeOutcome, makeRun, makeTrial } from "./factories.js";
 
 const ANSI = /\u001b\[[0-9;]*m/g;
@@ -741,5 +742,115 @@ describe("console report", () => {
         const summary = stripAnsi(formatRunSummary(tidy));
         expect(summary).toContain("1/2 trials passed (50.0%)");
         expect(summary).toContain("alpha");
+    });
+});
+
+describe("deferred attempts in reports", () => {
+    const deferred = makeTrial({
+        agent: "alpha",
+        taskId: "quota-task",
+        trial: 1,
+        passed: false,
+        status: "deferred",
+        error: "Quota/rate limit (matched \"Free usage limit\"): Error: Free usage limit reached",
+        agentOutcome: makeOutcome({
+            status: "error",
+            error: "quota",
+            tokens: { inputTokens: 9999, outputTokens: 9999 },
+            costUsd: 99,
+        }),
+    });
+
+    it("renders DEFERRED separately and excludes deferred attempts from every report metric", () => {
+        const clean = makeRun(
+            [
+                makeTrial({
+                    agent: "alpha",
+                    taskId: "ok-task",
+                    passed: true,
+                    agentOutcome: makeOutcome({
+                        tokens: { inputTokens: 1200, outputTokens: 300 },
+                        costUsd: 0.004,
+                    }),
+                }),
+            ],
+            { id: "clean-run" },
+        );
+        const withDeferred = makeRun(
+            [
+                makeTrial({
+                    agent: "alpha",
+                    taskId: "ok-task",
+                    passed: true,
+                    agentOutcome: makeOutcome({
+                        tokens: { inputTokens: 1200, outputTokens: 300 },
+                        costUsd: 0.004,
+                    }),
+                }),
+                deferred,
+            ],
+            {
+                id: "deferred-run",
+                deferredAttempts: [deferred],
+                resumedTimes: 2,
+            },
+        );
+
+        const html = renderReport(withDeferred);
+        // Same scored numbers as the clean run: 100%, $0.0040, 1.5k tokens.
+        expect(html).toContain("1 of 1 trials passed");
+        expect(html).toContain("100.0%");
+        expect(html).toContain("$0.0040");
+        expect(html).toContain("1.2k");
+        expect(html).not.toContain("$99.00");
+        expect(html).not.toContain("20.0k");
+        // Deferred attempts get their own history section and pill, never a FAIL row.
+        expect(html).toContain("Deferred attempts");
+        expect(html).toContain("class=\"pill mid\">DEFERRED</span>");
+        expect(html).toContain("quota-task");
+        expect(html).toContain("excluded from every metric");
+        expect(html).toContain("Resumed 2 times from a checkpoint");
+        expect(html).not.toContain("data-status=\"deferred\"");
+        expect(html).not.toContain("1 of 2 trials passed");
+        expect(html).toContain("<option value=\"deferred\">Deferred</option>");
+
+        // Runs without deferred attempts keep the exact same metrics and no history section.
+        expect(renderReport(clean)).toContain("1 of 1 trials passed");
+        expect(renderReport(clean)).not.toContain("Deferred attempts");
+    });
+
+    it("falls back to passed for legacy trials saved without a status field", () => {
+        const legacy = makeTrial({ agent: "alpha", taskId: "old-task", passed: true });
+        delete (legacy as Partial<TrialResult>).status;
+        const html = renderReport(makeRun([legacy], { id: "legacy-run" }));
+        expect(html).toContain('data-status="passed"');
+        expect(html).not.toContain('data-status="undefined"');
+    });
+
+    it("shows DEFERRED badges in the console and keeps deferred attempts out of the leaderboard", () => {
+        const lines = formatTrialLines(deferred).map(stripAnsi);
+        expect(lines[0]).toContain("DEFERRED alpha · quota-task t1");
+        expect(lines[0]).not.toContain("FAIL");
+        expect(lines.join("\n")).toContain("reason: Quota/rate limit");
+
+        const run = makeRun(
+            [
+                makeTrial({
+                    agent: "alpha",
+                    taskId: "ok-task",
+                    passed: true,
+                    agentOutcome: makeOutcome({ costUsd: 0.01 }),
+                }),
+                deferred,
+            ],
+            { id: "console-deferred", deferredAttempts: [deferred] },
+        );
+        const rows = buildConsoleLeaderboard(run);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ agent: "alpha", passed: 1, trials: 1, passRate: 1, errors: 0 });
+        const summary = stripAnsi(formatRunSummary(run));
+        expect(summary).toContain("1/1 trials passed (100.0%)");
+        expect(summary).toContain("1 deferred attempt (not scored)");
+        expect(summary).toContain("$0.01");
     });
 });

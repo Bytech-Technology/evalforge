@@ -9,7 +9,9 @@ import { findConfigFile, loadProject } from "./config/load.js";
 import { compareRuns } from "./core/compare.js";
 import { runSuite } from "./core/runner.js";
 import {
+    getLatestResumableRun,
     getLatestRun,
+    listResumableRuns,
     listRuns,
     loadRun,
     runDir,
@@ -48,6 +50,9 @@ interface RunCommandOptions {
     report?: string;
     save: boolean;
     open: boolean;
+    /** `--resume` alone yields true; `--resume <runId>` yields the id. */
+    resume?: string | boolean;
+    limit?: number;
 }
 
 function collect(value: string, previous: string[]): string[] {
@@ -262,12 +267,60 @@ export function buildProgram(): Command {
         .option("--json", "print the full run result as JSON to stdout", false)
         .option("--report <path>", "write the HTML report to this path")
         .option("--no-save", "do not save the run in runsDir")
+        .option(
+            "--resume [runId]",
+            "resume an incomplete run from its checkpoint (default: the most recent resumable run)",
+        )
+        .option(
+            "--limit <count>",
+            "run only the next N tasks with pending trials, then pause with a resumable checkpoint",
+            (value: string) => parseNumber(value, "--limit"),
+        )
         .option("--open", "open the HTML report in the browser when the run finishes", false)
         .action(async (options: RunCommandOptions) => {
             const cwd = process.cwd();
             const project = await loadProject(resolveConfigPath(cwd, options.config));
             const json = options.json;
             const progress = json ? null : new ProgressRenderer({ quiet: options.quiet });
+            const resumeRequested = options.resume !== undefined && options.resume !== false;
+            if (resumeRequested) {
+                if (options.save === false) {
+                    throw new EvalForgeError(
+                        "--resume cannot be combined with --no-save: a resumed run needs its checkpoint.",
+                    );
+                }
+                const conflicts = [
+                    options.agent.length > 0 ? "-a/--agent" : null,
+                    options.task.length > 0 ? "-t/--task" : null,
+                    options.tag.length > 0 ? "--tag" : null,
+                    options.trials !== undefined ? "-n/--trials" : null,
+                ].filter((item): item is string => item !== null);
+                if (conflicts.length > 0) {
+                    throw new EvalForgeError(
+                        `--resume cannot be combined with ${conflicts.join(", ")}: a resumed run uses its saved plan.`,
+                    );
+                }
+            }
+            if (
+                options.limit !== undefined &&
+                (!Number.isInteger(options.limit) || options.limit < 1)
+            ) {
+                throw new EvalForgeError("--limit must be a positive integer number of tasks.");
+            }
+            let resumeRunId: string | undefined;
+            if (resumeRequested) {
+                if (typeof options.resume === "string" && options.resume.length > 0) {
+                    resumeRunId = options.resume;
+                } else {
+                    const latest = await getLatestResumableRun(project.runsDir);
+                    if (!latest) {
+                        throw new EvalForgeError(
+                            `No incomplete runs to resume in ${displayPath(cwd, project.runsDir)}.`,
+                        );
+                    }
+                    resumeRunId = latest.id;
+                }
+            }
             let run: RunResult;
             try {
                 run = await runSuite({
@@ -280,19 +333,32 @@ export function buildProgram(): Command {
                     timeoutSec: options.timeout,
                     keepSandboxes: options.keepSandboxes,
                     version,
+                    checkpoint: options.save,
+                    resumeRunId,
+                    limitTasks: options.limit,
                     onProgress: json
                         ? undefined
                         : (event) => {
                               switch (event.type) {
                                   case "run:start":
                                       log.title(`EvalForge run ${event.runId}`);
-                                      log.dim(
-                                          `${event.totalTrials} trials · ${event.agents.length} agent${
-                                              event.agents.length === 1 ? "" : "s"
-                                          } · ${event.tasks.length} task${
-                                              event.tasks.length === 1 ? "" : "s"
-                                          } · ${event.trials} trial${event.trials === 1 ? "" : "s"} per task`,
-                                      );
+                                      if (event.resumed) {
+                                          log.dim(
+                                              `Resuming with ${event.completedTrials ?? 0}/${event.totalTrials} trials already completed · ${event.agents.length} agent${
+                                                  event.agents.length === 1 ? "" : "s"
+                                              } · ${event.tasks.length} task${
+                                                  event.tasks.length === 1 ? "" : "s"
+                                              } · ${event.trials} trial${event.trials === 1 ? "" : "s"} per task`,
+                                          );
+                                      } else {
+                                          log.dim(
+                                              `${event.totalTrials} trials · ${event.agents.length} agent${
+                                                  event.agents.length === 1 ? "" : "s"
+                                              } · ${event.tasks.length} task${
+                                                  event.tasks.length === 1 ? "" : "s"
+                                              } · ${event.trials} trial${event.trials === 1 ? "" : "s"} per task`,
+                                          );
+                                      }
                                       log.info("");
                                       break;
                                   case "trial:start":
@@ -310,6 +376,7 @@ export function buildProgram(): Command {
                                       );
                                       break;
                                   case "trial:done":
+                                  case "trial:deferred":
                                       progress?.done(
                                           trialKey(
                                               event.trial.agent,
@@ -320,6 +387,21 @@ export function buildProgram(): Command {
                                       for (const line of formatTrialLines(event.trial)) {
                                           log.info(line);
                                       }
+                                      break;
+                                  case "quota:wait":
+                                      log.warn(
+                                          `Quota/rate limit on ${event.agent}: waiting ${formatDuration(event.delayMs)} before ${event.hasProbe ? "probing" : "retrying"} (attempt ${event.attempt}, waited ${formatDuration(event.waitedMs)})`,
+                                      );
+                                      break;
+                                  case "quota:retry":
+                                      log.info(
+                                          `Quota/rate limit on ${event.agent} cleared; retrying (attempt ${event.attempt})`,
+                                      );
+                                      break;
+                                  case "run:paused":
+                                      progress?.stop();
+                                      log.info("");
+                                      log.info(formatRunSummary(event.run));
                                       break;
                                   case "run:done":
                                       progress?.stop();
@@ -335,21 +417,47 @@ export function buildProgram(): Command {
                 progress?.stop();
             }
 
-            const html = renderReport(run);
+            const paused = run.pause;
             let reportPath: string | null = null;
-            if (options.save) {
-                const dir = await saveRun(project.runsDir, run);
-                reportPath = options.report
-                    ? path.resolve(cwd, options.report)
-                    : path.join(dir, "report.html");
-                await writeFileAtomic(reportPath, html);
-            } else if (options.report) {
-                reportPath = path.resolve(cwd, options.report);
-                await writeFileAtomic(reportPath, html);
+            if (!paused) {
+                const html = renderReport(run);
+                if (options.save) {
+                    const dir = await saveRun(project.runsDir, run);
+                    reportPath = options.report
+                        ? path.resolve(cwd, options.report)
+                        : path.join(dir, "report.html");
+                    await writeFileAtomic(reportPath, html);
+                } else if (options.report) {
+                    reportPath = path.resolve(cwd, options.report);
+                    await writeFileAtomic(reportPath, html);
+                }
             }
 
             if (json) {
                 process.stdout.write(`${JSON.stringify(run, null, 2)}\n`);
+                if (paused) {
+                    process.exitCode = 3;
+                }
+                return;
+            }
+
+            if (paused) {
+                log.info("");
+                log.warn(paused.message);
+                log.dim(
+                    `${paused.completedTrials}/${paused.totalTrials} trials completed · ${paused.remainingTrials} remaining${
+                        paused.deferredTrials > 0
+                            ? ` · ${paused.deferredTrials} deferred attempt${paused.deferredTrials === 1 ? "" : "s"}`
+                            : ""
+                    }`,
+                );
+                if (options.save) {
+                    log.dim(`Checkpoint: ${displayPath(cwd, runDir(project.runsDir, run.id))}`);
+                    log.dim(`Resume later with: evalforge run --resume ${run.id}`);
+                } else {
+                    log.dim("Run was not saved (--no-save); paused trials were not persisted.");
+                }
+                process.exitCode = 3;
                 return;
             }
 
@@ -382,15 +490,19 @@ export function buildProgram(): Command {
             const cwd = process.cwd();
             const project = await loadProject(resolveConfigPath(cwd, options.config));
             const runs = await listRuns(project.runsDir);
+            const resumable = await listResumableRuns(project.runsDir);
             if (options.json) {
                 process.stdout.write(`${JSON.stringify(runs, null, 2)}\n`);
                 return;
             }
             if (runs.length === 0) {
-                log.info(
-                    `No saved runs in ${displayPath(cwd, project.runsDir)}. Run "evalforge run" first.`,
-                );
-                return;
+                if (resumable.length === 0) {
+                    log.info(
+                        `No saved runs in ${displayPath(cwd, project.runsDir)}. Run "evalforge run" first.`,
+                    );
+                    return;
+                }
+                log.info(`No completed runs yet in ${displayPath(cwd, project.runsDir)}.`);
             }
             const rows = runs.map((item) => [
                 item.id,
@@ -403,23 +515,42 @@ export function buildProgram(): Command {
                 formatDuration(item.durationMs),
                 formatCostValue(item),
             ]);
-            log.info(
-                renderTable(
-                    ["Run", "Suite", "Env", "Started", "Agents", "Trials", "Passed", "Duration", "Cost"],
-                    rows,
-                    [
-                        "left",
-                        "left",
-                        "left",
-                        "left",
-                        "left",
-                        "right",
-                        "right",
-                        "right",
-                        "right",
-                    ],
-                ),
-            );
+            if (rows.length > 0) {
+                log.info(
+                    renderTable(
+                        ["Run", "Suite", "Env", "Started", "Agents", "Trials", "Passed", "Duration", "Cost"],
+                        rows,
+                        [
+                            "left",
+                            "left",
+                            "left",
+                            "left",
+                            "left",
+                            "right",
+                            "right",
+                            "right",
+                            "right",
+                        ],
+                    ),
+                );
+            }
+            if (resumable.length > 0) {
+                log.info("");
+                log.info(
+                    `Incomplete ${resumable.length === 1 ? "run" : "runs"} (resume with "evalforge run --resume [runId]"):`,
+                );
+                for (const item of resumable) {
+                    log.info(
+                        `  ${item.id}  ${item.completedTrials}/${item.totalTrials} trials · ${item.agents.join(", ")} · ${
+                            item.pauseReason === "quota"
+                                ? `paused by quota${item.pausedAgent ? ` (${item.pausedAgent})` : ""}`
+                                : item.pauseReason === "limit"
+                                  ? "paused by --limit"
+                                  : "in progress when interrupted"
+                        }`,
+                    );
+                }
+            }
         });
 
     program

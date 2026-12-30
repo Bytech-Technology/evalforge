@@ -227,6 +227,73 @@ describe("summarizeResults", () => {
         });
     });
 
+    it("excludes deferred attempts from pass rate, pass@k, cost, tokens and errors", () => {
+        const results = [
+            makeTrial({
+                agent: "a",
+                taskId: "x",
+                trial: 1,
+                passed: true,
+                agentOutcome: makeOutcome({
+                    tokens: { inputTokens: 100, outputTokens: 10 },
+                    costUsd: 0.5,
+                }),
+            }),
+            makeTrial({
+                agent: "a",
+                taskId: "x",
+                trial: 1,
+                passed: false,
+                status: "deferred",
+                error: "Quota/rate limit",
+                agentOutcome: makeOutcome({
+                    status: "error",
+                    error: "quota",
+                    tokens: { inputTokens: 9999, outputTokens: 9999 },
+                    costUsd: 50,
+                }),
+            }),
+            makeTrial({
+                agent: "a",
+                taskId: "y",
+                trial: 1,
+                passed: false,
+                agentOutcome: makeOutcome(),
+            }),
+        ];
+
+        // pass@k ignores deferred duplicates: task x still has one scored trial.
+        expect(computePassAtK(results)).toEqual([0.5]);
+        const summary = summarizeResults(results, 100);
+        expect(summary).toMatchObject({
+            totalTrials: 2,
+            passedTrials: 1,
+            passRate: 0.5,
+            costAvailable: true,
+            costCoverage: { withCost: 1, total: 2, rate: 0.5 },
+            totalCostUsd: 0.5,
+        });
+        expect(summary.agents[0]).toMatchObject({
+            trials: 2,
+            passed: 1,
+            passRate: 0.5,
+            inputTokens: 100,
+            outputTokens: 10,
+            errors: 0,
+            passAtK: [0.5],
+        });
+
+        // A run that only contains deferred attempts reports zero scored trials.
+        const onlyDeferred = summarizeResults([results[1]], 10);
+        expect(onlyDeferred).toMatchObject({
+            totalTrials: 0,
+            passedTrials: 0,
+            passRate: 0,
+            costAvailable: false,
+            agents: [],
+        });
+    });
+
     it("rounds pass rates and costs to a stable precision", () => {
         const results = [
             makeTrial({

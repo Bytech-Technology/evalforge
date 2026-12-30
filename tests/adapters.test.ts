@@ -129,6 +129,38 @@ describe("command adapter", () => {
         expect(outcome.exitCode).toBe(3);
         expect(outcome.error).toMatch(/exited with code 3/);
         expect(outcome.transcript).toContain("boom");
+        expect(outcome.outputTail).toBe("boom");
+        expect(outcome.error).toContain("Output tail:\nboom");
+    });
+
+    it("keeps the tail of a long output so quota messages at the end stay visible", async () => {
+        const workdir = await tempDir();
+        const adapter = createAdapter("noisy", {
+            adapter: "command",
+            command: process.execPath,
+            args: [
+                "-e",
+                "const line = 'x'.repeat(120); for (let i = 0; i < 6000; i++) console.log(line); console.error('Error: Free usage limit reached (429)'); process.exit(1);",
+            ],
+        });
+        const outcome = await adapter.run(context(workdir));
+        expect(outcome.status).toBe("error");
+        expect(outcome.exitCode).toBe(1);
+        // The transcript keeps head and tail around the truncation marker.
+        expect(outcome.transcript).toContain("...[truncated]");
+        expect(outcome.transcript).toContain("Error: Free usage limit reached (429)");
+        // outputTail preserves the last 500 chars (preferring stderr) for quota detection.
+        expect(outcome.outputTail).toContain("Error: Free usage limit reached (429)");
+        expect(outcome.outputTail!.length).toBeLessThanOrEqual(504);
+        expect(outcome.error).toContain("Free usage limit reached");
+        // Successful outcomes do not need an outputTail.
+        const ok = await createAdapter("ok", {
+            adapter: "command",
+            command: process.execPath,
+            args: ["-e", "console.log('done')"],
+        }).run(context(workdir));
+        expect(ok.status).toBe("completed");
+        expect(ok.outputTail).toBeUndefined();
     });
 
     it("kills long-running commands on timeout", async () => {

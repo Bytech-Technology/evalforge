@@ -23,16 +23,30 @@ export interface ProcessResult {
 }
 
 const DEFAULT_MAX_BUFFER = 512 * 1024;
+const TRUNCATION_MARKER = "\n...[truncated]...\n";
+
+/**
+ * Retains the beginning and the most recent output. The tail matters: CLIs and test runners
+ * usually print the actionable failure (or quota message) in the last lines.
+ */
+function retainHeadTail(text: string, cap: number): string {
+    if (text.length <= cap) {
+        return text;
+    }
+    const headLen = Math.floor(cap * 0.25);
+    const tailLen = Math.max(0, cap - headLen - TRUNCATION_MARKER.length);
+    return `${text.slice(0, headLen)}${TRUNCATION_MARKER}${tailLen > 0 ? text.slice(-tailLen) : ""}`;
+}
 
 function appendCapped(current: string, chunk: string, cap: number): string {
-    if (current.length >= cap) {
-        return current;
-    }
     const next = current + chunk;
-    if (next.length <= cap) {
+    // Allow the raw buffer to grow up to 4x the cap so the tail stays fresh without
+    // re-truncating on every chunk; settle() trims to the configured cap.
+    const hardLimit = Math.max(cap + 1, cap * 4);
+    if (next.length <= hardLimit) {
         return next;
     }
-    return next.slice(0, cap) + "\n...[truncated]";
+    return retainHeadTail(next, cap);
 }
 
 function killTree(pid: number | undefined): void {
@@ -97,8 +111,8 @@ function spawnCaptured(
             resolve({
                 exitCode,
                 signal,
-                stdout,
-                stderr,
+                stdout: retainHeadTail(stdout, cap),
+                stderr: retainHeadTail(stderr, cap),
                 timedOut,
                 durationMs: Date.now() - startedAt,
             });

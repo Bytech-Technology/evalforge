@@ -59,6 +59,8 @@ function suiteRun(
         durationMs?: number;
         evalforgeVersion?: string;
         includeManifest?: boolean;
+        agents?: string[];
+        deferredAttempts?: TrialResult[];
     },
 ): RunResult {
     const tasks =
@@ -71,6 +73,8 @@ function suiteRun(
         schemaVersion: options.includeManifest === false ? 1 : 3,
         durationMs: options.durationMs,
         evalforgeVersion: options.evalforgeVersion ?? "0.3.0",
+        ...(options.agents ? { agents: options.agents } : {}),
+        ...(options.deferredAttempts ? { deferredAttempts: options.deferredAttempts } : {}),
         ...(options.includeManifest === false
             ? {}
             : { manifest: manifestWith(tasks, options.suiteFingerprint) }),
@@ -544,5 +548,93 @@ describe("compareRuns", () => {
         expect(bothEmpty.base.costAvailable).toBe(false);
         expect(bothEmpty.agents).toEqual([]);
         expect(stripAnsi(formatComparison(bothEmpty))).toContain("No regressions detected.");
+    });
+});
+
+describe("compareRuns with deferred attempts", () => {
+    it("excludes deferred trials from metrics, agent sides and per-task rollups", () => {
+        const tasks = [taskDef("task-1"), taskDef("task-2")];
+        const deferred = makeTrial({
+            agent: "agent-a",
+            taskId: "task-2",
+            passed: false,
+            status: "deferred",
+            error: "Quota/rate limit",
+            timings: timed(99_000),
+            agentOutcome: makeOutcome({
+                status: "error",
+                error: "429",
+                costUsd: 9,
+                tokens: { inputTokens: 900_000, outputTokens: 900_000 },
+            }),
+        });
+        const scored = [
+            makeTrial({
+                agent: "agent-a",
+                taskId: "task-1",
+                passed: true,
+                timings: timed(1000),
+                agentOutcome: makeOutcome({ costUsd: 0.02, costSource: "reported" }),
+            }),
+            makeTrial({
+                agent: "agent-z",
+                taskId: "task-1",
+                passed: false,
+                timings: timed(2000),
+                agentOutcome: makeOutcome({ costUsd: 0.01, costSource: "reported" }),
+            }),
+        ];
+        const clean = suiteRun(scored, {
+            id: "clean",
+            suiteFingerprint: "suite-clean",
+            tasks,
+        });
+        const dirty = suiteRun([...scored, deferred], {
+            id: "dirty",
+            suiteFingerprint: "suite-clean",
+            tasks,
+            deferredAttempts: [deferred],
+        });
+        const comparison = compareRuns(clean, dirty);
+        expect(comparison.candidate).toEqual(comparison.base);
+        expect(comparison.base).toMatchObject({
+            totalTrials: 2,
+            passedTrials: 1,
+            passRate: 0.5,
+            totalCostUsd: 0.03,
+        });
+        expect(comparison.agents.map((row) => row.agent)).toEqual(["agent-a", "agent-z"]);
+        for (const row of comparison.agents) {
+            expect(row.candidate).toEqual(row.base);
+        }
+        // task-2 only has a deferred attempt, so it is not reported as a scored task at all.
+        expect(comparison.tasks.map((task) => `${task.agent}/${task.taskId}`)).toEqual([
+            "agent-a/task-1",
+            "agent-z/task-1",
+        ]);
+        // Adding a deferred-only agent does not invent an agent row either.
+        const extra = makeTrial({
+            agent: "quota-agent",
+            taskId: "task-1",
+            passed: false,
+            status: "deferred",
+            error: "Quota/rate limit",
+            agentOutcome: makeOutcome({ status: "error", error: "quota" }),
+        });
+        const withExtra = suiteRun([...scored, extra], {
+            id: "extra",
+            suiteFingerprint: "suite-clean",
+            tasks,
+            agents: ["agent-a", "agent-z", "quota-agent"],
+        });
+        const noExtra = suiteRun(scored, {
+            id: "no-extra",
+            suiteFingerprint: "suite-clean",
+            tasks,
+            agents: ["agent-a", "agent-z", "quota-agent"],
+        });
+        const extraComparison = compareRuns(noExtra, withExtra);
+        expect(extraComparison.agents.map((row) => row.agent)).toEqual(["agent-a", "agent-z"]);
+        expect(extraComparison.candidate).toEqual(compareRuns(noExtra, noExtra).base);
     });
 });

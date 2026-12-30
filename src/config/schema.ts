@@ -90,8 +90,65 @@ export const pricingSchema = z.object({
 });
 export type PricingConfig = z.infer<typeof pricingSchema>;
 
+export const DEFAULT_QUOTA_PATTERN =
+    "free[-_. ]?(?:usage[-_. ]?)?limit|quota|rate[ _-]?limit|too many requests|\\b429\\b";
+
+/**
+ * Optional command that EvalForge runs while waiting for a quota/rate limit to reset.
+ * A probe is considered successful when it exits with code 0 before `timeoutSec`.
+ */
+export const quotaProbeSchema = z.object({
+    command: z.string().min(1),
+    args: z.array(z.string()).default([]),
+    timeoutSec: z.number().positive().default(60),
+});
+export type QuotaProbeConfig = z.infer<typeof quotaProbeSchema>;
+
+/**
+ * Per-agent quota/rate-limit policy. When an agent fails and its output matches `pattern`,
+ * the trial is deferred (never counted as FAIL): `stop` pauses the run so it can be resumed
+ * later, `wait` runs `cooldownSec` + optional `probe` and retries the trial.
+ */
+export const quotaPolicySchema = z
+    .object({
+        pattern: z.string().min(1).default(DEFAULT_QUOTA_PATTERN),
+        /** JavaScript regular expression flags; case-insensitive by default. */
+        flags: z.string().default("i"),
+        mode: z.enum(["stop", "wait"]).default("stop"),
+        /** Seconds to wait before probing/retrying in `wait` mode. */
+        cooldownSec: z.number().nonnegative().default(60),
+        /** Optional cap on total time spent waiting in `wait` mode before pausing the run. */
+        maxWaitSec: z.number().positive().optional(),
+        probe: quotaProbeSchema.optional(),
+    })
+    .superRefine((value, ctx) => {
+        try {
+            new RegExp(value.pattern, value.flags);
+        } catch (error) {
+            ctx.addIssue({
+                code: "custom",
+                message: `invalid regular expression: ${(error as Error).message}`,
+            });
+        }
+        if (
+            value.mode === "wait" &&
+            value.probe === undefined &&
+            value.cooldownSec <= 0 &&
+            value.maxWaitSec === undefined
+        ) {
+            ctx.addIssue({
+                code: "custom",
+                message:
+                    'quota mode "wait" with cooldownSec 0 requires a probe or maxWaitSec so the retry loop cannot spin forever',
+            });
+        }
+    });
+export type QuotaPolicyConfig = z.infer<typeof quotaPolicySchema>;
+
 const sharedAgentFields = {
     timeoutSec: z.number().positive().optional(),
+    /** Optional quota/rate-limit policy (applies to every adapter). */
+    quota: quotaPolicySchema.optional(),
 };
 
 export const commandAgentSchema = z.object({

@@ -52,7 +52,11 @@ export interface TrialResult {
     taskName: string;
     trial: number;
     passed: boolean;
-    status: "passed" | "failed";
+    /**
+     * `deferred` marks an attempt aborted by a quota/rate-limit policy. Deferred attempts are
+     * retried, never counted as failures and excluded from pass rate, pass@k, cost and errors.
+     */
+    status: "passed" | "failed" | "deferred";
     error?: string;
     checks: CheckResult[];
     agentOutcome?: AgentOutcome;
@@ -63,6 +67,63 @@ export interface TrialResult {
     startedAt: string;
     finishedAt: string;
     sandboxPath?: string;
+}
+
+/** True when a trial outcome was deferred by a quota/rate-limit policy and must not be scored. */
+export function isDeferredTrial(trial: Pick<TrialResult, "status">): boolean {
+    return trial.status === "deferred";
+}
+
+/** Why a run stopped before completing all its planned trials. */
+export interface RunPauseReason {
+    reason: "quota" | "limit";
+    /** Human-readable explanation shown by the CLI and stored in the checkpoint. */
+    message: string;
+    /** Agent whose quota policy paused the run, when reason is "quota". */
+    agent?: string;
+    /** Policy mode that paused the run, when reason is "quota". */
+    mode?: "stop" | "wait";
+    /** True when `wait` mode gave up because `maxWaitSec` was exhausted. */
+    waitBudgetExhausted?: boolean;
+}
+
+/** Pause metadata present on a RunResult returned for an incomplete (resumable) run. */
+export interface RunPauseInfo extends RunPauseReason {
+    completedTrials: number;
+    totalTrials: number;
+    remainingTrials: number;
+    deferredTrials: number;
+}
+
+/** Persisted plan of a run: the agents, tasks and trials it was created for. */
+export interface RunPlan {
+    agents: string[];
+    tasks: Array<{ id: string; name: string; tags: string[] }>;
+    trialsPerTask: number;
+}
+
+/**
+ * Incremental state stored in `<runsDir>/<runId>/checkpoint.json` while a run is incomplete.
+ * The final `run.json` is only written once every planned trial has a scored result.
+ */
+export interface RunCheckpoint {
+    version: 1;
+    runId: string;
+    startedAt: string;
+    evalforgeVersion: string;
+    plan: RunPlan;
+    manifest: RunManifest;
+    /** Completed, scored trials (passed/failed). Deferred attempts are kept in `deferred`. */
+    results: TrialResult[];
+    /** Quota-aborted attempts that were deferred and will be retried on resume. */
+    deferred: TrialResult[];
+    /** How many times this run has been continued with `--resume`. */
+    resumedTimes: number;
+    /** Wall-clock time actually spent running, excluding time paused between invocations. */
+    activeDurationMs: number;
+    updatedAt: string;
+    /** Present when the last invocation stopped before completing the plan. */
+    pause?: RunPauseInfo | null;
 }
 
 export interface AgentSummary extends CostSummary {
@@ -192,4 +253,17 @@ export interface RunResult {
     manifest?: RunManifest;
     results: TrialResult[];
     summary: RunSummary;
+    /**
+     * Quota-aborted attempts recorded while this run was being completed. They are historical
+     * evidence only: the retried trial is in `results`, and these entries are excluded from
+     * every metric.
+     */
+    deferredAttempts?: TrialResult[];
+    /** Number of times the run was continued with `--resume`; absent when it ran in one go. */
+    resumedTimes?: number;
+    /**
+     * Only present on incomplete results returned by a paused run (`quota` or `limit`); never
+     * written to a completed run's `run.json`.
+     */
+    pause?: RunPauseInfo;
 }

@@ -57,7 +57,8 @@ Execution model:
 - `args` are passed verbatim after replacing placeholders: `{prompt}`, `{workdir}`, `{taskId}`, `{trial}`. Replacement happens inside each argument, so `--dir={workdir}` works.
 - Environment: the full parent environment plus `EVALFORGE_PROMPT`, `EVALFORGE_TASK_ID`, `EVALFORGE_WORKDIR`, `EVALFORGE_TRIAL`. Existing API keys (for example `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) are inherited; EvalForge does not read, log or store them.
 - stdin is closed (ignored). Agents must run in non-interactive / auto-approve mode or they will wait and hit the timeout.
-- stdout and stderr are captured (up to 512 KB each, further truncated to `defaults.maxOutputChars` in the transcript) and stored as the trial transcript, prefixed with the rendered command line.
+- stdout and stderr are captured (up to 512 KB each, further truncated to `defaults.maxOutputChars` in the transcript) and stored as the trial transcript, prefixed with the rendered command line. When output exceeds the cap, the transcript keeps the head (25%) and the tail (75%) separated by `...[truncated]...`, so messages near the end of a long run are not lost.
+- Failed and timed-out outcomes keep the last 500 characters of stderr (or stdout when stderr is empty) in `agentOutcome.outputTail` (prefixed with `...` when cut), and append them to `error` after an `Output tail:` header. This is what lets a `quota` policy recognize a rate-limit message even after pages of logs (see below).
 - On timeout, the whole process tree is killed (`taskkill /T /F` on Windows, process-group `SIGKILL` elsewhere), the status is `timeout`, and the error reads `Command timed out after 2m 0s.` style formatted duration.
 - Exit code `0` → `completed`; anything else → `error` with `Command exited with code N (signal ...)`. A missing executable is reported as an error rather than throwing.
 
@@ -125,6 +126,32 @@ agents:
 ```
 
 Prefer an absolute path or a binary on `PATH`; the sandbox contains only the task repository. A wrapper can call the real CLI, parse its JSON output, append a summary to stdout (which becomes the transcript) and exit non-zero when the agent failed. Scripts invoked by the `command` adapter are trusted code on the host: they can do anything your user can.
+
+### Rate limits and quota pauses
+
+Free tiers and rate-limited APIs exit non-zero with a message such as `429 Too Many Requests` or `Free usage limit reached`. Without configuration that is just a failed trial. Add a `quota` block to the agent to turn those exits into a controlled pause instead:
+
+```yaml
+agents:
+  opencode-free:
+    adapter: command
+    command: opencode
+    args: ["run", "--auto", "--model", "opencode/deepseek-v4.1-flash-free", "{prompt}"]
+    timeoutSec: 300
+    quota:
+      flags: "i"
+      mode: wait
+      cooldownSec: 120
+      maxWaitSec: 3600
+      probe:
+        command: opencode
+        args: ["run", "--auto", "--model", "opencode/deepseek-v4.1-flash-free", "Reply with exactly: OK"]
+        timeoutSec: 150
+```
+
+The pattern is matched against `outputTail`, `error` and the transcript of **error** outcomes only. Matched attempts get `status: "deferred"` (not graded, not counted as failures); `stop` mode pauses the run with exit code `3`, while `wait` mode sleeps `cooldownSec`, runs the probe in the project root and retries the same trial until the probe exits `0` or `maxWaitSec` is exhausted. The deferred trial stays pending for `evalforge run --resume`. Deferred attempts are excluded from every metric and listed in the report. See the README's [Quota and rate-limit policy](https://github.com/Bytech-Technology/evalforge#quota-and-rate-limit-policy-all-adapters) section for the full field reference and semantics.
+
+The `quota` block is generic (it works for any adapter). Tool-specific orchestration — inspecting an agent's own database or log files for rate-limit events, locating the binary, building a wrapper that isolates per-trial state — belongs in the wrapper script, not in EvalForge. A complete OpenCode free-tier example lives in the [evalforge-benchmarks](https://github.com/Bytech-Technology/evalforge-benchmarks) repository.
 
 ## `openai`: OpenAI-compatible models
 

@@ -1,5 +1,11 @@
 import { summarizeCost } from "./cost.js";
-import type { CostSummary, RunManifestTask, RunResult, TrialResult } from "./types.js";
+import {
+    isDeferredTrial,
+    type CostSummary,
+    type RunManifestTask,
+    type RunResult,
+    type TrialResult,
+} from "./types.js";
 
 export interface CompareMetrics extends CostSummary {
     totalTrials: number;
@@ -104,12 +110,17 @@ function round4(value: number): number {
     return Math.round(value * 10_000) / 10_000;
 }
 
+function scoredTrials(trials: TrialResult[]): TrialResult[] {
+    return trials.filter((trial) => !isDeferredTrial(trial));
+}
+
 function sideMetrics(run: RunResult): CompareMetrics {
-    const total = run.results.length;
-    const passed = run.results.filter((trial) => trial.passed).length;
-    const timed = run.results.filter((trial) => trial.timings !== undefined);
+    const trials = scoredTrials(run.results);
+    const total = trials.length;
+    const passed = trials.filter((trial) => trial.passed).length;
+    const timed = trials.filter((trial) => trial.timings !== undefined);
     return {
-        ...summarizeCost(run.results),
+        ...summarizeCost(trials),
         totalTrials: total,
         passedTrials: passed,
         passRate: total > 0 ? passed / total : 0,
@@ -122,7 +133,8 @@ function sideMetrics(run: RunResult): CompareMetrics {
     };
 }
 
-function agentSide(trials: TrialResult[]): AgentSideMetrics {
+function agentSide(rawTrials: TrialResult[]): AgentSideMetrics {
+    const trials = scoredTrials(rawTrials);
     const total = trials.length;
     const passed = trials.filter((trial) => trial.passed).length;
     const timed = trials.filter((trial) => trial.timings !== undefined);
@@ -149,6 +161,9 @@ function taskSnapshots(run: RunResult): Map<string, TaskSnapshot> {
         snapshots.set(task.id, { id: task.id, name: task.name, definition: null });
     }
     for (const trial of run.results) {
+        if (isDeferredTrial(trial)) {
+            continue;
+        }
         if (!snapshots.has(trial.taskId)) {
             snapshots.set(trial.taskId, {
                 id: trial.taskId,
@@ -277,19 +292,26 @@ export function compareRuns(base: RunResult, candidate: RunResult): RunCompariso
         ? new Set([...commonTaskIds].filter((id) => !modifiedTaskIds.has(id)))
         : commonTaskIds;
 
+    const baseScored = scoredTrials(base.results);
+    const candidateScored = scoredTrials(candidate.results);
+    // Only agents with at least one scored trial appear; an agent whose only attempts were
+    // deferred has no comparable data.
+    const scoredAgents = new Set([
+        ...baseScored.map((trial) => trial.agent),
+        ...candidateScored.map((trial) => trial.agent),
+    ]);
+    const configuredOrder = [...(base.agents ?? []), ...(candidate.agents ?? [])];
     const agentNames = [
         ...new Set([
-            ...(base.agents ?? []),
-            ...base.results.map((trial) => trial.agent),
-            ...(candidate.agents ?? []),
-            ...candidate.results.map((trial) => trial.agent),
+            ...configuredOrder.filter((agent) => scoredAgents.has(agent)),
+            ...scoredAgents,
         ]),
     ];
     const agents: AgentCompareRow[] = agentNames
         .map((agent) => ({
             agent,
-            base: agentSide(base.results.filter((trial) => trial.agent === agent)),
-            candidate: agentSide(candidate.results.filter((trial) => trial.agent === agent)),
+            base: agentSide(baseScored.filter((trial) => trial.agent === agent)),
+            candidate: agentSide(candidateScored.filter((trial) => trial.agent === agent)),
         }))
         .sort(
             (a, b) =>
@@ -301,6 +323,9 @@ export function compareRuns(base: RunResult, candidate: RunResult): RunCompariso
     const bucket = (run: RunResult) => {
         const map = new Map<string, { agent: string; taskId: string; passed: number; trials: number }>();
         for (const trial of run.results) {
+            if (isDeferredTrial(trial)) {
+                continue;
+            }
             const key = `${trial.agent}\u0000${trial.taskId}`;
             const item = map.get(key) ?? {
                 agent: trial.agent,

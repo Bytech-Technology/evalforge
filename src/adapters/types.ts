@@ -33,6 +33,8 @@ export interface AgentOutcome {
     /** Provider-reported model fingerprint (for example `system_fingerprint`), when available. */
     modelFingerprint?: string;
     transcript: string;
+    /** Last stdout/stderr output when an adapter can capture it (used for errors and quota detection). */
+    outputTail?: string;
     error?: string;
 }
 
